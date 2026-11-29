@@ -363,6 +363,104 @@ class HybridReadout(Readout):
         return gate * attn_out + (1.0 - gate) * lin_out, aux
 
 
+class SlotResidualReadout(Readout):
+    """Low-rank state-content residual on top of a gated linear readout.
+
+    This is the cheap SRR prototype.  The linear branch is the strong gated
+    baseline.  The residual branch routes over the ``L`` state slots using a
+    rank-``r`` query/key score and a small value dimension, then adds its output
+    through a token-level gate that starts mostly closed.  With a zero gate
+    weight and a negative bias, the model begins close to gated linear and can
+    open the residual only if state-content routing helps.
+    """
+
+    def __init__(
+        self,
+        n_slots: int,
+        slot_dim: int,
+        d_model: int,
+        out_dim: int,
+        hidden: int,
+        rank: int,
+        value_dim: int,
+        temperature: float = 1.0,
+        slot_bias: bool = True,
+        gate_bias_init: float = -2.0,
+        gate_weight_init: float = 0.0,
+        dropout: float = 0.0,
+    ) -> None:
+        super().__init__()
+        self.out_dim = out_dim
+        self.n_slots = n_slots
+        self.rank = rank
+        self.temperature = temperature
+
+        self.linear = GatedLinearReadout(
+            state_dim=n_slots * slot_dim,
+            d_model=d_model,
+            out_dim=out_dim,
+            hidden=hidden,
+            dropout=dropout,
+        )
+        self.q_proj = nn.Linear(d_model, rank, bias=False)
+        self.k_proj = nn.Linear(slot_dim, rank, bias=False)
+        self.v_proj = nn.Linear(slot_dim, value_dim, bias=False)
+        self.out_proj = nn.Linear(value_dim, out_dim)
+        self.dropout = nn.Dropout(dropout)
+        self.slot_bias = nn.Parameter(torch.zeros(n_slots)) if slot_bias else None
+
+        # A scalar token gate keeps the residual cheap; the router output is
+        # broadcast over the output dimension.
+        self.gate = nn.Linear(d_model, 1)
+        if gate_weight_init > 0:
+            nn.init.normal_(self.gate.weight, std=gate_weight_init)
+        else:
+            nn.init.zeros_(self.gate.weight)
+        nn.init.constant_(self.gate.bias, gate_bias_init)
+
+        nn.init.normal_(self.q_proj.weight, std=0.02)
+        nn.init.normal_(self.k_proj.weight, std=0.02)
+        nn.init.normal_(self.v_proj.weight, std=0.02)
+        # Zero-init the residual output so the model starts exactly as the
+        # gated-linear branch; the router learns after this projection moves.
+        nn.init.zeros_(self.out_proj.weight)
+        nn.init.zeros_(self.out_proj.bias)
+
+    def forward(self, states: torch.Tensor, x: torch.Tensor) -> tuple[torch.Tensor, Aux]:
+        batch, length, n_slots, _ = states.shape
+        if n_slots != self.n_slots:
+            raise ValueError("state slot count does not match the readout")
+
+        linear, _ = self.linear(states, x)
+
+        q = self.q_proj(x)  # (B, T, r)
+        k = self.k_proj(states)  # (B, T, L, r)
+        scores = torch.einsum("btd,btld->btl", q, k)
+        scores = scores / math.sqrt(self.rank) / self.temperature
+        if self.slot_bias is not None:
+            scores = scores + self.slot_bias.view(1, 1, -1)
+        weights = torch.softmax(scores, dim=-1)
+
+        v = self.v_proj(states)  # (B, T, L, v)
+        mixed = torch.einsum("btl,btld->btd", weights, v)
+        residual = self.out_proj(self.dropout(mixed))
+
+        gate = torch.sigmoid(self.gate(x))  # (B, T, out_dim)
+        out = linear + gate * residual
+
+        with torch.no_grad():
+            entropy = -(weights * (weights + 1e-9).log()).sum(dim=-1).mean()
+            max_weight = weights.max(dim=-1).values.mean()
+            gate_mean = gate.mean()
+            gate_open = (gate > 0.5).to(gate.dtype).mean()
+        return out, {
+            "attn_entropy": entropy,
+            "attn_max": max_weight,
+            "srr_gate_mean": gate_mean,
+            "srr_gate_open": gate_open,
+        }
+
+
 def _count_parameters(module: nn.Module) -> int:
     return sum(parameter.numel() for parameter in module.parameters())
 
@@ -484,6 +582,21 @@ def build_readout(
             query_mode=config.attention_query_mode,
             output_gate=config.attention_output_gate,
             gate_bias_init=config.hybrid_gate_bias_init,
+            dropout=config.readout_dropout,
+        )
+    if config.readout == "slot_residual":
+        return SlotResidualReadout(
+            n_slots=n_slots,
+            slot_dim=slot_dim,
+            d_model=d_model,
+            out_dim=out_dim,
+            hidden=config.readout_hidden,
+            rank=config.srr_rank,
+            value_dim=config.srr_value_dim,
+            temperature=config.srr_temperature,
+            slot_bias=config.srr_slot_bias,
+            gate_bias_init=config.srr_gate_bias_init,
+            gate_weight_init=config.srr_gate_weight_init,
             dropout=config.readout_dropout,
         )
     raise ValueError(f"unknown readout: {config.readout}")

@@ -140,11 +140,23 @@ def main() -> None:
         "--followup",
         default=str(REPO / "runs/server_followups_105433/followups_103960"),
     )
+    parser.add_argument(
+        "--controls",
+        default=str(REPO / "runs/server_controls_106160/controls_106160"),
+    )
+    parser.add_argument(
+        "--qbridge",
+        default=str(REPO / "runs/qbridge_107089/qbridge_107089"),
+    )
     parser.add_argument("--output", default=str(REPO / "runs/combined_results"))
     args = parser.parse_args()
 
     rows = load_runs(Path(args.full), "full_102783")
     rows += load_runs(Path(args.followup), "followup_103960")
+    if Path(args.controls).exists():
+        rows += load_runs(Path(args.controls), "controls_106160")
+    if Path(args.qbridge).exists():
+        rows += load_runs(Path(args.qbridge), "qbridge_107089")
     df = pd.DataFrame(rows)
     if df.empty:
         raise SystemExit("no completed runs found")

@@ -12,6 +12,7 @@ from .readouts import (
     MLPReadout,
     SlotGatedReadout,
     SlotMaxReadout,
+    SlotResidualReadout,
     StateLinearReadout,
     build_readout,
 )
@@ -27,6 +28,7 @@ __all__ = [
     "RecurrentModel",
     "SlotGatedReadout",
     "SlotMaxReadout",
+    "SlotResidualReadout",
     "StateLinearReadout",
     "TokenEncoder",
     "build_model",

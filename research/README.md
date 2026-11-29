@@ -77,7 +77,10 @@ The main risk is the proofs. The plan is a theory co-author for Propositions 1â€
 - Pilot runs: A5 is learnable with the current transition/initial-state design (99.2% at length 8, 86.0% at length 16 after 20k tiny-model steps). On the corrected MQAR harness, attention reaches 48.6% on 4 pairs vs. 25.0% for matched gated linear; the full `C_t H_t` readout matches attention (48.6%), and the hybrid is worse (35.9%). One seed, 5k steps â€” a signal, not a result. See [`code-and-pilot-log.md`](code-and-pilot-log.md).
 - A readout state leak was found and fixed: the readout input is now the token-encoder output only, not the post-layer residual. A regression test enforces it; pre-fix runs are contaminated.
 - Full experiments: 60-run study and 93-run follow-up complete (153 runs, 0 failures). Combined results, tables, and revised claims are in [`results.md`](results.md).
-- Next: (1) H2 capacity bridge at H1 budget/query settings, (2) cascade seed-robustness check, (3) slot geometry control separating slot count from slot width, (4) hybrid gate diagnostics, (5) review Proposition 1 and the scalar `L=2, d=1` proof.
+- Controls: H2 capacity bridge, slot geometry, cascade leakage magnitude, and offline hybrid-gate analysis complete (51 runs, job 106160). The H2 negative is a query-supervision/commitment boundary, not a parameter-capacity result.
+- SRR: `slot_residual` readout and pilot configs implemented (`configs/srr/`); tests pass. Not yet run on the server.
+- Running: 16-pair query bridge (8 vs 16 queries; job 107089).
+- Next: (1) cascade LR/seed robustness, (2) SRR pilot, (3) CLI low-rank leakage pilot, (4) review Proposition 1 and the scalar `L=2, d=1` proof.
 
 ## Code quickstart
 

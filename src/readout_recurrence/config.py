@@ -31,6 +31,7 @@ READOUTS = {
     "hybrid",
     "slot_gated",
     "slot_max",
+    "slot_residual",
 }
 TRANSITION_NORMS = {"softmax", "signed_l1"}
 QUERY_MODES = {"content", "constant", "random"}
@@ -204,6 +205,16 @@ class ModelConfig:
     # gated-linear branch.
     hybrid_gate_bias_init: float = 0.0
 
+    # Slot-residual router (SRR): a low-rank state-content residual on top of a
+    # gated linear readout.  The gate starts mostly closed, so the model begins
+    # near gated linear and learns to open the residual only when it helps.
+    srr_rank: int = 8
+    srr_value_dim: int = 16
+    srr_temperature: float = 1.0
+    srr_slot_bias: bool = True
+    srr_gate_bias_init: float = -2.0
+    srr_gate_weight_init: float = 0.0
+
     def __post_init__(self) -> None:
         # The diagonal state type is the block_size=1 special case.  Normalising
         # here lets a single base config sweep state_type without hand-editing
@@ -243,6 +254,14 @@ class ModelConfig:
             raise ValueError("only one attention head is implemented for now")
         if self.attention_query_mode not in QUERY_MODES:
             raise ValueError(f"model.attention_query_mode must be one of {sorted(QUERY_MODES)}")
+        if self.srr_rank < 1:
+            raise ValueError("model.srr_rank must be >= 1")
+        if self.srr_value_dim < 1:
+            raise ValueError("model.srr_value_dim must be >= 1")
+        if self.srr_temperature <= 0:
+            raise ValueError("model.srr_temperature must be > 0")
+        if self.srr_gate_weight_init < 0:
+            raise ValueError("model.srr_gate_weight_init must be >= 0")
         if self.token_conv_kernel < 1:
             raise ValueError("model.token_conv_kernel must be >= 1")
         if self.token_mlp_hidden < 0:

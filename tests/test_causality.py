@@ -18,6 +18,7 @@ READOUTS = [
     "hybrid",
     "slot_gated",
     "slot_max",
+    "slot_residual",
 ]
 
 

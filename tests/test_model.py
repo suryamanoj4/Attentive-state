@@ -22,6 +22,7 @@ READOUTS = [
     "hybrid",
     "slot_gated",
     "slot_max",
+    "slot_residual",
 ]
 
 
@@ -276,6 +277,54 @@ def test_hybrid_gate_bias_control():
     batch = task.sample(2)
     logits, _ = model(batch.input_ids)
     assert logits.shape == (2, batch.input_ids.shape[1], task.out_dim)
+
+
+def test_slot_residual_gate_init_and_aux():
+    cfg = ExperimentConfig.from_dict(
+        {
+            "model": {
+                "d_model": 16,
+                "n_slots": 2,
+                "slot_dim": 8,
+                "block_size": 2,
+                "state_type": "block_diagonal",
+                "readout": "slot_residual",
+                "readout_hidden": 8,
+                "srr_rank": 4,
+                "srr_value_dim": 8,
+                "srr_gate_bias_init": -2.0,
+                "srr_gate_weight_init": 0.0,
+            },
+            "task": {
+                "name": "mqar",
+                "mqar": {
+                    "n_keys": 8,
+                    "n_values": 8,
+                    "n_pairs": 2,
+                    "n_queries": 2,
+                    "eval_pairs": [2],
+                    "eval_distractors": [0],
+                },
+            },
+            "train": {"steps": 1},
+        }
+    )
+    task = build_task(cfg.task, seed=0)
+    model = build_model(cfg.model, task.vocab_size, task.out_dim)
+    readout = model.readout
+    assert readout.gate.weight.abs().sum().item() == 0.0
+    assert torch.allclose(
+        readout.gate.bias,
+        torch.full_like(readout.gate.bias, -2.0),
+    )
+    batch = task.sample(2)
+    logits, aux = model(batch.input_ids)
+    assert logits.shape == (2, batch.input_ids.shape[1], task.out_dim)
+    assert aux["srr_gate_mean"].item() == pytest.approx(
+        torch.sigmoid(torch.tensor(-2.0)).item(), abs=1e-6
+    )
+    assert aux["srr_gate_open"].item() == 0.0
+    assert torch.isfinite(aux["attn_entropy"])
 
 
 def test_readout_param_adapter():
