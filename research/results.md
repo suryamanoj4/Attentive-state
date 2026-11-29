@@ -1,7 +1,8 @@
 # Results: The Readout Is Not the Recurrence
 
-Combined results from the full 60-run study (`102783`) and the 93-run follow-up
-matrix (`103960` + `105433`). All 153 runs completed; there are no failed runs.
+Combined results from the full 60-run study (`102783`), the 93-run follow-up
+matrix (`103960` + `105433`), 51 controls (`106160`), and the 12-run query bridge
+(`107089` + `107286`). All 216 runs completed.
 
 ## Data and provenance
 
@@ -9,11 +10,15 @@ matrix (`103960` + `105433`). All 153 runs completed; there are no failed runs.
 |---|---|
 | Full study | 60 runs, 4×1080 Ti, job `102783` |
 | Follow-up matrix | 93 runs, jobs `103960` (timed out at 60) and `105433` (completed the remaining 33) |
-| Total completed | **153 runs**, 3 seeds per cell where applicable |
-| Combined tidy data | `runs/combined_results/all_runs.csv` (1,110 metric rows) |
+| Controls | 51 runs, job `106160` |
+| Query bridge | 12 runs, jobs `107089` (9) and `107286` (3 reruns) |
+| Total completed | **216 runs**, 3 seeds per cell where applicable |
+| Combined tidy data | `runs/combined_results/all_runs.csv` (1,587 metric rows) |
 | Aggregated data | `runs/combined_results/summary.csv` |
 | Generated tables | `runs/combined_results/key_tables.md` |
 | Follow-up archive | `runs/server_followups_105433/readout_followups_105433.tgz` |
+| Control archive | `runs/server_controls_106160/readout_controls_106160.tgz` |
+| Query-bridge trees | `runs/server_qbridge/qbridge_107089/`, `runs/server_qbridge/qbridge_rerun_107286/` |
 | Follow-up run tree | `runs/server_followups_105433/followups_103960/` |
 | Full-run tree | `runs/server_102783/full_102783/` |
 | Reproduction script | `scripts/combine_results.py` |
@@ -70,7 +75,7 @@ rather than pure expressivity: the attention readout can work on the cascade, bu
 random leakage initialization often traps it in a bad solution. It is not fully
 solved, because one seed still fails.
 
-## 2. MQAR: a supervision- and capacity-sensitive attention advantage
+## 2. MQAR: an interference- and capacity-sensitive attention advantage
 
 ### H1 full run: high readout budget, 16 queries
 
@@ -127,14 +132,40 @@ uses the H1 task (16/16, 16 queries) and sweeps the readout budget explicitly:
 At the tight 24,708 budget, attention beats gated by **16.5 points** with no
 adapter on attention. At 66,624 the bridge exactly replicates H1. The H2
 follow-up used **8 queries per sequence**; the bridge uses **16**. The earlier
-H2 negative was therefore primarily a **query-supervision/commitment confound**,
-not a parameter-budget limitation.
+H2 follow-up was therefore a **query-count/sequence-length confound**, not a
+clean parameter-budget result. The query bridge below resolves the query-count
+part.
 
 The 32,768 point is not a clean capacity level: attention entropy is ~1.2
 (soft/uncommitted), versus ~0.15 at 24,708 and ~0.87 at 66,624. It is a
 seed/adapter/optimization artifact, not evidence for a monotonic capacity curve.
-A small 16-pair query bridge (8 vs 16 queries; job 107089) is running to separate
-query count from pair count/sequence length.
+
+**The query bridge (jobs 107089 + 107286) completed the query test.** At
+16 pairs / **0 distractors**, with the same 24,708 budget:
+
+| Queries | Readout | n | Train | p8 | p32 | p64 |
+|---:|---|---:|---:|---:|---:|---:|
+| 8 | gated | 3 | 6.5 | **12.2** | 2.0 | 1.6 |
+| 8 | attention | 3 | 6.1 | 11.6 | 3.0 | 1.7 |
+| 16 | gated | 3 | **8.8** | **15.3** | **3.8** | 1.8 |
+| 16 | attention | 3 | 5.8 | 10.6 | 2.5 | 1.6 |
+
+Attention does **not** win at 16/0, even with 16 queries. Gated is slightly better
+at 8 queries and clearly better at 16 queries. The simple query-count/
+supervision explanation is therefore not supported.
+
+The contrast with the 16/16 bridge is the important result:
+
+| Task (16 queries, 24,708) | Gated p8 | Attention p8 | Gap |
+|---|---:|---:|---:|
+| 16 pairs / 16 distractors | 15.1 | **31.6** | **+16.5** |
+| 16 pairs / 0 distractors | 15.3 | 10.6 | **−4.7** |
+
+Gated performance is unchanged across the two conditions (15.1 vs 15.3);
+attention changes dramatically (31.6 vs 10.6). The boundary is therefore
+**interference/state content**, not query count alone. A caveat remains: the
+16/0 sequences are shorter, so total tokens per step also differ; a matched-token
+control would fully separate interference from sequence length.
 
 The old confound table still explains why H2 and H1 are not directly comparable:
 
@@ -146,9 +177,11 @@ The old confound table still explains why H2 and H1 are not directly comparable:
 | Gated readout params | 53,376 | 24,704 |
 | Adapter policy | both rank-128 | attention none, gated rank-16 |
 
-The correct statement is: **attention readout is cheap when query supervision
-and commitment are sufficient; it is not primarily a “needs more parameters”
-effect.** The remaining boundary is supervision/optimization, not raw capacity.
+The correct statement is: **attention readout is cheap and can beat gated linear
+when the state must select among competing associations; it does not help when
+the state is trivial, and it does not need a larger parameter budget at 16
+queries.** The remaining boundary is interference/sequence content plus
+commitment, not raw capacity.
 
 ### H2 full diagonal grid: the null result
 
@@ -273,14 +306,14 @@ scaling indicators, not deployment throughput.
    block-diagonal init (two of three seeds near 100%). The readout cannot create
    tracking capacity; it can only use the capacity the state already has.
 
-2. **Attention readout is cheap but supervision- and commitment-sensitive.**
-   At 16 queries, block-dense attention beats gated linear by 16.5 points at
-   24,708 parameters and by 13.9 points at 66,624; the tight-budget model has no
-   adapter on attention. At 8 queries (the H2 follow-up), attention underfits and
-   gated wins. The boundary is not “attention needs extra parameters”; it is
-   “attention needs enough query supervision and a committed routing solution.”
-   The 32k bridge point is soft/uncommitted (entropy ~1.2), not a clean capacity
-   level.
+2. **Attention readout is cheap but interference- and commitment-sensitive.**
+   On the interfered 16/16 task, attention beats gated by 16.5 points at 24,708
+   parameters and by 13.9 points at 66,624; the tight-budget model has no adapter
+   on attention. On the 16/0 query bridge, gated wins at both 8 and 16 queries
+   (12.2 vs 11.6; 15.3 vs 10.6). The boundary is not “attention needs extra
+   parameters,” and it is not simply query count: attention pays when the state
+   must select among competing associations. The 32k bridge point is
+   soft/uncommitted (entropy ~1.2), not a clean capacity level.
 
 3. **Rank is not the mechanism.**
    Rank-64 `input_linear` has ~3× the parameters of the H1 attention model and
@@ -309,14 +342,14 @@ scaling indicators, not deployment throughput.
 
 ### Updated thesis
 
-The original thesis survives, but it needs a capacity and initialization clause:
+The original thesis survives, but it needs an interference/commitment clause:
 
 > **The readout is not the recurrence.** Attention over state can enlarge the
 > readout class and exploit a state that already contains the information, but it
 > cannot increase the state-tracking class. The transition and its initialization
 > are the lever for tracking. Whether attention readout helps is conditional on
-> query supervision, attention commitment/optimization, slot geometry, and — only
-> secondarily — readout capacity.
+> interference/state content, attention commitment/optimization, slot geometry,
+> and — only secondarily — readout capacity.
 
 The clean dissociation is:
 
@@ -325,10 +358,11 @@ The clean dissociation is:
   is a cheap, large win.
 - **Cascade A5:** state is expressive enough, but random initialization hides it;
   initialization is the bottleneck; attention can win after block-diagonal init.
-- **MQAR H1:** dense query supervision; attention wins.
-- **MQAR H2:** 8 queries; attention underfits and gated wins.
-- **MQAR H2 bridge:** 16 queries at 24,708 params; attention wins by 16.5, so
-  capacity is not the main bottleneck. Supervision/commitment is.
+- **MQAR H1:** interfered 16/16 task; attention wins.
+- **MQAR H2:** 8 queries or no distractors; attention underfits and gated wins.
+- **MQAR 16/16 bridge:** 16 queries with interference; attention wins.
+- **MQAR 16/0 query bridge:** 8 and 16 queries; gated wins, so query count
+  alone is not the driver. Interference/state content is.
 - **Slot L=4:** geometry matches the native state; attention wins.
 - **Slot L=2/L=8:** geometry/optimization mismatch; cheaper selectors or
   attention instability dominate.
@@ -337,19 +371,19 @@ The clean dissociation is:
 
 - **TMLR is still the right primary target.** The paper now has a stronger
   mechanism story: a clean diagonal negative, a block-dense positive, a cascade
-  initialization result, a slot-geometry boundary, and an honest capacity
-  boundary on MQAR.
+  initialization result, a slot-geometry boundary, and an honest
+  interference/commitment boundary on MQAR.
 - **The cascade-init result is the most novel positive.** It separates
   expressivity from optimization and gives a concrete intervention
   (block-diagonal leakage initialization) with a large mean gain.
 - **The L=4 slot result is the cleanest readout-class result.** Attention beats
   both an input-only slot gate and a hard max at the native geometry, all seeds.
-- **The H2 result must be framed as a supervision/commitment boundary, not a
-  capacity refutation.** The bridge shows attention wins at 24,708 params with
-  16 queries; the 8-query H2 run underfits. The query bridge (job 107089) is
-  separating query count from pair count. The paper’s MQAR claim is not
-  “attention needs more parameters”; it is “attention needs enough supervision
-  and a committed routing solution.”
+- **The H2 result must be framed as an interference/commitment boundary, not a
+  capacity or query-count refutation.** The 16/16 bridge shows attention wins at
+  24,708 params; the 16/0 query bridge shows gated wins at both 8 and 16 queries.
+  The paper’s MQAR claim is not “attention needs more parameters” or “more
+  queries”; it is “attention pays under interference and needs a committed
+  routing solution.” The token-budget caveat remains.
 - **The cheap-method direction is now SRR.** The controls changed the design
   target from “give attention more capacity” to “make a cheap residual readout
   that starts linear and commits only when it can.” A first `slot_residual`
@@ -364,16 +398,18 @@ The clean dissociation is:
 The control batch (job 106160) has now been run: H2 bridge, slot geometry,
 cascade leakage magnitude, and offline hybrid-gate analysis.
 
-1. **Query bridge (running, job 107089).** 16 pairs / 0 distractors, 8 vs 16
-   queries, attention vs gated at 24,708. This separates query count/density
-   from pair count/sequence length.
+1. **Query bridge (complete, jobs 107089 + 107286).** 16 pairs / 0 distractors,
+   8 vs 16 queries, attention vs gated at 24,708. Gated wins at both query
+   counts; attention does not reproduce the 16/16 advantage. A matched-token
+   control (16/0 with longer sequences or more steps) would separate interference
+   from total token budget.
 2. **Cascade seed robustness.** A small LR sweep (6–9 runs) is still needed:
    the failing seed is 2.4% at every leakage initialization, so it is not a
    leakage-magnitude issue. Test whether it is an LR/optimization failure before
    CLI.
 3. **SRR pilot.** Use the implemented `slot_residual` readout at L=4, d=32:
-   A5 block/diagonal, MQAR dense-query, ranks 4/8/16, gate bias/annealing.
-   This is the next main experiment.
+   A5 block/diagonal, MQAR dense-query and 16/0, ranks 4/8/16, gate bias/
+   annealing. This is the next main experiment.
 4. **CLI pilot.** After the cascade robustness check, test low-rank leakage
    ranks 1/2/4 with closed initialization.
 
@@ -381,9 +417,10 @@ cascade leakage magnitude, and offline hybrid-gate analysis.
 
 ### H2 bridge
 
-The bridge is summarized in section 2. The key correction is that the tight
-24,708 budget is sufficient when query supervision is 16; the H2 8-query
-negative was not a parameter-capacity result.
+The bridge is summarized in section 2. The tight 24,708 budget is sufficient on
+the interfered 16/16 task. The 16/0 query bridge later showed that query count
+alone is not the driver: gated wins there even with 16 queries. The boundary is
+interference/state content, with a sequence-length/token-budget caveat.
 
 ### Slot geometry
 
@@ -449,10 +486,11 @@ The first cheap-method prototype is in the codebase:
 - Tests: full suite and causality tests include `slot_residual`; lint passes.
 
 The SRR design was updated by the controls: it is not justified as “attention
-needs more parameters.” The residual gate and commitment/annealing are meant to
-address the actual failure modes — sparse query supervision and soft/uncommitted
-attention. The next step is the SRR pilot at L=4, d=32, with ranks 4/8/16 and
-gate-bias/annealing variants.
+needs more parameters.” The residual gate and commitment/annealing target the
+actual failure modes — a trivial/uninterfered state where the router is
+unnecessary, and soft/uncommitted attention when routing is needed. The next
+step is the SRR pilot at L=4, d=32, with ranks 4/8/16 and gate-bias/annealing
+variants.
 
 ## 11. Caveats
 
