@@ -17,6 +17,7 @@ The short version: attention over recurrent state slots can strictly enlarge the
 | [`idea-analysis.md`](idea-analysis.md) | The full analysis of the original architecture idea: four variants, prior-art map, what attention buys, the cascade, corrections to the informal claims. |
 | [`code-and-pilot-log.md`](code-and-pilot-log.md) | The implementation status, design decisions that matter for the science, commands, and the first smoke/pilot runs (A5 learnability and the MQAR readout pilot). |
 | [`results.md`](results.md) | Combined 60-run full study and 93-run follow-up: A5 transitions, cascade initialization, MQAR H1/H2, rank, slot ablation, hybrid, efficiency, and the updated complete picture. |
+| [`../paper/draft.md`](../paper/draft.md) | TMLR paper draft v0.1: abstract, introduction, related work, theory, protocol, results, discussion, limitations, references, proofs, and pending-update checklist. |
 
 The downloaded source copies (`papers/`, `raw/`) are not tracked in git and have
 been removed to keep the repository small. The survey cites primary sources by
