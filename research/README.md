@@ -82,7 +82,7 @@ The main risk is the proofs. The plan is a theory co-author for Propositions 1�
 - Query bridge: complete (jobs 107089 + 107286). At 16/0, gated wins at 8 and 16 queries; the 16/16 attention advantage is interference-dependent, not query-count-only.
 - SRR pilot: complete (job 107340). Negative: gate opens, but low-rank SRR is far below full attention. The current SRR is not a competitive cheap method.
 - Cascade LR robustness: complete (job 107996). Lower LR does not fix seed 1; higher LR hurts. Checkpoint analysis shows the leakage gate stays closed; the cascade block-init result is a block-diagonal prior, not learned leakage.
-- Running: exact block-diagonal closure test (leakage logit −20/−30; job 108248).
+- Hard-init controls: job 108248 (−20/−30) gave 35.1% mean (99.8/2.4/3.0) but the implementation still floored cross logits at −10. True hard-floor run (cascade_leakage_floor=−30) is job 108511.
 - Next: (1) decide whether the cascade/leakage path is viable, (2) review Proposition 1 and the scalar `L=2, d=1` proof.
 
 ## Code quickstart

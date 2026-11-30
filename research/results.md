@@ -2,7 +2,7 @@
 
 Combined results from the full 60-run study (`102783`), the 93-run follow-up
 matrix (`103960` + `105433`), 51 controls (`106160`), the 12-run query bridge
-(`107089` + `107286`), the 39-run SRR pilot (`107340`), and 6 cascade-LR runs (`107996`). All 261 runs
+(`107089` + `107286`), the 39-run SRR pilot (`107340`), 6 cascade-LR runs (`107996`), and 6 hard-init controls (`108248`). All 267 runs
 completed.
 
 ## Data and provenance
@@ -15,8 +15,9 @@ completed.
 | Query bridge | 12 runs, jobs `107089` (9) and `107286` (3 reruns) |
 | SRR pilot | 39 runs, job `107340` |
 | Cascade LR robustness | 6 runs, job `107996` |
-| Total completed | **261 runs**, 3 seeds per cell where applicable |
-| Combined tidy data | `runs/combined_results/all_runs.csv` (1,938 metric rows) |
+| Hard-init controls | 6 runs, job `108248` |
+| Total completed | **267 runs**, 3 seeds per cell where applicable |
+| Combined tidy data | `runs/combined_results/all_runs.csv` (1,992 metric rows) |
 | Aggregated data | `runs/combined_results/summary.csv` |
 | Generated tables | `runs/combined_results/key_tables.md` |
 | Follow-up archive | `runs/server_followups_105433/readout_followups_105433.tgz` |
@@ -24,6 +25,7 @@ completed.
 | Query-bridge trees | `runs/server_qbridge/qbridge_107089/`, `runs/server_qbridge/qbridge_rerun_107286/` |
 | SRR pilot tree | `runs/server_srr_107340/srr_pilot_107340/` |
 | Cascade LR tree | `runs/server_cascade_lr_107996/cascade_lr_107996/` |
+| Hard-init tree | `runs/server_cascade_hardinit_108248/cascade_hardinit_108248/` |
 | Follow-up run tree | `runs/server_followups_105433/followups_103960/` |
 | Full-run tree | `runs/server_102783/full_102783/` |
 | Reproduction script | `scripts/combine_results.py` |
@@ -91,11 +93,16 @@ Learning-rate controls do not fix the failing seed:
 | 0.001 | 66.7 | 100.0 / 2.4 / 97.6 |
 | 0.002 | 18.4 | 43.1 / 2.4 / 9.8 |
 
-Seed 1 fails at every LR, so the failure is not a learning-rate issue. An exact
-block-diagonal closure test (leakage logit \(-20/-30\), job `108248`) is running
-to determine whether the tiny residual cross-slot mass causes the failure. The
-low-rank CLI pilot is premature until this is resolved: the leakage path is not
-being exercised.
+Seed 1 fails at every LR, so the failure is not a learning-rate issue.
+
+A follow-up with leakage init \(-20/-30\) (job `108248`) gave identical results,
+mean 35.1% (99.8 / 2.4 / 3.0), but it was **not an exact-closure test**. In the
+softmax path the closed cross-slot logits were still set to a fixed \(-10\) floor;
+the init only changed the gate’s gradient path. The forward cross-slot mass was
+therefore essentially unchanged. This is now fixed by a separate
+`cascade_leakage_floor`; a true floor \(-30\) run (job `108511`) is in progress.
+The block-diagonal prior remains seed-fragile, and the low-rank CLI pilot is
+premature until the hard-floor test lands.
 
 ## 2. MQAR: an interference- and capacity-sensitive attention advantage
 

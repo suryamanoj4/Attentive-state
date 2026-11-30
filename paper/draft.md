@@ -1,6 +1,6 @@
 # The Readout Is Not the Recurrence: What Attention Over State Can and Cannot Buy
 
-**Draft v0.1 — TMLR submission draft.** All quantitative claims below come from the 261 completed runs at the time of writing (60 full study + 93 follow-up + 51 controls + 12 query bridge + 39 SRR pilot + 6 cascade LR). The SRR pilot is negative; the CLI pilot remains **[PENDING]**. This is a living draft: see Appendix D for the update checklist.
+**Draft v0.1 — TMLR submission draft.** All quantitative claims below come from the 267 completed runs at the time of writing (60 full study + 93 follow-up + 51 controls + 12 query bridge + 39 SRR pilot + 6 cascade LR + 6 hard-init controls). The SRR pilot is negative; the CLI pilot remains **[PENDING]**. This is a living draft: see Appendix D for the update checklist.
 
 **Anonymous authors.** Paper under review. Code and configurations are available in the supplementary material.
 
@@ -18,7 +18,7 @@ Efficient sequence models have converged on a small set of recurrent memory desi
 
 That intuition conflates two claims. The first is about the **readout**: given a state \(H_t\), attention can choose which slot to read, with weights that depend on the state content. The second is about the **recurrence**: what the state can compute over time. A readout is a fixed-depth post-processing of the state; it can change how the state is queried, but it cannot create state-tracking capacity that the transition does not have. The distinction matters because the two claims have different design consequences. If attention over state buys tracking, it is a cheap substitute for block-dense transitions. If it only buys readout capacity, it is a cheap retrieval upgrade that must be paired with the right transition.
 
-This paper tests the distinction directly. We define the standard readout family \(C(x)H\) and the depth-attention readout \(\mathrm{softmax}(q(x)K(H)^\top/\tau)V(H)\), and we compare them **at the same state, with the same transition, data, steps, and seeds**. We cross three transition families in the main experiments (diagonal, block-diagonal, cascade) with linear, input-linear, gated-linear, MLP, slot-gated, slot-max, attention, and hybrid readouts on two tasks: multi-query associative recall (MQAR) and cumulative group multiplication (A5). The broader transition ladder (cascade-full, full) is defined in Section 3 for context, but the empirical claims use the three families above. The full study, follow-ups, controls, query bridge, SRR pilot, and cascade LR robustness runs comprise 261 completed runs at the time of writing.
+This paper tests the distinction directly. We define the standard readout family \(C(x)H\) and the depth-attention readout \(\mathrm{softmax}(q(x)K(H)^\top/\tau)V(H)\), and we compare them **at the same state, with the same transition, data, steps, and seeds**. We cross three transition families in the main experiments (diagonal, block-diagonal, cascade) with linear, input-linear, gated-linear, MLP, slot-gated, slot-max, attention, and hybrid readouts on two tasks: multi-query associative recall (MQAR) and cumulative group multiplication (A5). The broader transition ladder (cascade-full, full) is defined in Section 3 for context, but the empirical claims use the three families above. The full study, follow-ups, controls, query bridge, SRR pilot, and cascade LR robustness runs comprise 267 completed runs at the time of writing.
 
 The experiments produce a dissociation rather than a uniform win. On A5, a diagonal recurrence is stuck at 1.7% at length 5120 with every readout, including attention. A block-dense transition with attention reaches 87.9%, versus 40.0% with linear. A cascade transition with random initialization is *worse* with attention (19.1% vs 35.4% linear), but initializing the cross-slot leakage closed raises attention to 66.7%, with two of three seeds near 100%. The state-tracking class is set by the transition and its optimization, not by the readout.
 
@@ -200,7 +200,7 @@ The cascade is the middle case. With random initialization, attention is *worse*
 
 Block-diagonal initialization raises the mean from 19.1% to 66.7% and beats the cascade linear baseline (35.4%). Two of three seeds solve the task; one still collapses. The leakage-magnitude control shows that tighter closure is better: logit \(-10\) gives 66.7%, \(-6\) gives 53.7%, and \(-4\) gives 33.0%.
 
-Checkpoint analysis changes the mechanism. In the block-init runs the learned leakage logit ends at \(-7.8\) to \(-7.9\), sigmoid \(\approx 0.0004\): the gate stays closed. The model is effectively **block-diagonal**; the cascade cross-slot path is not used. The intervention is a block-diagonal prior, not learned leakage. Learning-rate controls (5e-4: 66.4; 1e-3: 66.7; 2e-3: 18.4) do not fix seed 1; it fails at every LR. An exact-closure test (\(-20/-30\), job 108248) is running to check whether the tiny residual cross-slot mass causes the failure. The low-rank CLI pilot is premature until the leakage path is actually exercised. We return to this in Section 8.
+Checkpoint analysis changes the mechanism. In the block-init runs the learned leakage logit ends at \(-7.8\) to \(-7.9\), sigmoid \(\approx 0.0004\): the gate stays closed. The model is effectively **block-diagonal**; the cascade cross-slot path is not used. The intervention is a block-diagonal prior, not learned leakage. Learning-rate controls (5e-4: 66.4; 1e-3: 66.7; 2e-3: 18.4) do not fix seed 1; it fails at every LR. A \(-20/-30\) test (job 108248) gave identical means, 35.1% (99.8 / 2.4 / 3.0), but it was not an exact-closure test: in the softmax path the closed cross-slot logits were still floored at \(-10\), so only the gate gradient changed. A separate `cascade_leakage_floor` now enables a true floor; the \(-30\) run (job 108511) is in progress. The block-diagonal prior remains seed-fragile, and the low-rank CLI pilot is premature until that test lands. We return to this in Section 8.
 
 ### 6.3 MQAR: an interference- and commitment-dependent attention advantage
 
@@ -389,8 +389,8 @@ different routing mechanism.
 analysis in Section 6.2 shows that the 19.1% → 66.7% cascade result is a
 block-diagonal prior: the learned leakage gate stays closed (sigmoid
 \(\approx 0.0004\)), so the cascade cross-slot path is unused. Low-rank leakage
-would not be exercised. The immediate test is exact block-diagonal closure
-(job 108248); a CLI method would need a mechanism that actually opens or forces
+would not be exercised. The immediate test is true hard-floor closure
+(job 108511); a CLI method would need a mechanism that actually opens or forces
 leakage and shows it is used.
 
 ### 7.4 Implications for matrix-state architectures
@@ -525,7 +525,7 @@ Closure: if \(A,B\) are block upper-triangular with the same partition, then for
 
 **Code.** The tiny harness is in the supplementary repository. It implements MQAR, A5/S5/parity, copy, five state types (three used in the main experiments), eight readouts, sweeps, aggregation, figures, and tests. The readout input is the token encoder only; a regression test enforces it.
 
-**Runs.** At the time of writing: 60 runs in the full study (job 102783), 93 in the follow-up (jobs 103960 + 105433), 51 controls (job 106160), 12 query-bridge runs (jobs 107089 + 107286), 39 SRR pilot runs (job 107340), and 6 cascade-LR robustness runs (job 107996), totaling 261 completed runs.
+**Runs.** At the time of writing: 60 runs in the full study (job 102783), 93 in the follow-up (jobs 103960 + 105433), 51 controls (job 106160), 12 query-bridge runs (jobs 107089 + 107286), 39 SRR pilot runs (job 107340), 6 cascade-LR robustness runs (job 107996), and 6 hard-init controls (job 108248), totaling 267 completed runs.
 
 **Artifacts.** Combined tidy data: `runs/combined_results/all_runs.csv`; summaries: `runs/combined_results/summary.csv`; control analysis: `runs/offline_analysis/controls_summary.md`; full results document: `research/results.md`.
 
@@ -541,7 +541,7 @@ Closure: if \(A,B\) are block upper-triangular with the same partition, then for
 
 **[DONE] SRR pilot (job 107340).** 39 runs. Negative: gate opens (0.69–1.00) but SRR r8 is only +4.9 over gated on A5 and 41.5 below attention; MQAR r4 is +3.6 over gated and 11.5 below attention. The design is reported in Section 7.3, not as a method claim.
 
-**[PENDING] Exact block-diagonal closure (job 108248).** Test leakage logit \(-20/-30\). Checkpoint analysis shows the \(-10\) gate stays closed; the cascade result is a block-diagonal prior. CLI low-rank leakage is premature until leakage is actually exercised.
+**[DONE, CAVEATED] Leakage-init \(-20/-30\) (job 108248).** Mean 35.1% (99.8 / 2.4 / 3.0), identical for both; the implementation still floored cross logits at \(-10\), so this only changed the gate gradient. **[RUNNING] True hard floor \(-30\) (job 108511).** A separate `cascade_leakage_floor` now closes cross-slot logits to \(-30\). The block-diagonal prior remains seed-fragile; CLI is premature until this lands.
 
 **[OPTIONAL] Matched-token 16/0 control.** The 16/0 query bridge is shorter than 16/16; a matched-token run would separate interference from total sequence length/token budget.
 
@@ -574,8 +574,8 @@ Closure: if \(A,B\) are block upper-triangular with the same partition, then for
 
 **Writing clarity.** Terminology is stable (readout vs recurrence, state-tracking vs readout class); tables and figures are self-contained. The H2 bridge correction is explicit. **Needs revision:** the draft is long; the theory and experiments can be tightened; the pending markers must be removed before submission.
 
-**Experimental strength.** 261 runs, 3 seeds, paired controls, parameter budgets, per-seed tables. The main effects are large and consistent. **Needs revision:** fixed LR, no real LM, seed variance in slots/cascade; a matched-token 16/0 control is still missing.
+**Experimental strength.** 267 runs, 3 seeds, paired controls, parameter budgets, per-seed tables. The main effects are large and consistent. **Needs revision:** fixed LR, no real LM, seed variance in slots/cascade; a matched-token 16/0 control is still missing.
 
-**Evaluation completeness.** The readout families, state types, rank, slots, cascade init, hybrid, efficiency, query bridge, cascade LR robustness, and SRR pilot are covered. **Needs new experiment:** exact block-diagonal closure (running), CLI low-rank leakage if the gate can be exercised, and a formal proof review.
+**Evaluation completeness.** The readout families, state types, rank, slots, cascade init, hybrid, efficiency, query bridge, cascade LR robustness, hard-init controls, and SRR pilot are covered. **Needs new experiment:** true hard-floor closure (running), CLI low-rank leakage if the gate can be exercised, and a formal proof review.
 
 **Method design soundness.** The diagnostic is practical; the paper does not overclaim a method. The SRR pilot is negative and clearly reported; CLI low-rank leakage is not evaluated. **Pass for the mechanism claims; no method claim is made.**
