@@ -204,7 +204,8 @@ class BlockTransition(nn.Module):
         )
         leak = torch.sigmoid(self.leakage_logit)
         if self.norm == "softmax":
-            gated = torch.where(mask, leak * view + (1.0 - leak) * (-10.0), view)
+            floor = float(self.config.cascade_leakage_floor)
+            gated = torch.where(mask, leak * view + (1.0 - leak) * floor, view)
         else:
             gated = torch.where(mask, leak * view, view)
         return gated.reshape(logits.shape)

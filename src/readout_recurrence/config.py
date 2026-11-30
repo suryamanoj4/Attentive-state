@@ -170,6 +170,10 @@ class ModelConfig:
     # ``cascade_init='block_diagonal'``.  More negative means more tightly
     # closed at initialization.
     cascade_leakage_init: float = -10.0
+    # Floor used for cross-slot logits when the leakage gate is closed.  The
+    # gate controls the interpolation; this floor controls the actual closed
+    # transition mass.  Set it well below -10 for an exact block-diagonal test.
+    cascade_leakage_floor: float = -10.0
 
     # Input encoder.
     token_conv_kernel: int = 1
@@ -242,6 +246,8 @@ class ModelConfig:
             raise ValueError("model.block_size must divide model.slot_dim")
         if self.cascade_init not in {"random", "block_diagonal"}:
             raise ValueError("model.cascade_init must be 'random' or 'block_diagonal'")
+        if self.cascade_leakage_floor > 0:
+            raise ValueError("model.cascade_leakage_floor must be <= 0")
         if self.readout not in READOUTS:
             raise ValueError(f"model.readout must be one of {sorted(READOUTS)}")
         if self.readout_hidden < 1:

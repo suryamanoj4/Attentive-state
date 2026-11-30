@@ -200,6 +200,32 @@ def test_cascade_leakage_init_value():
     assert transition.leakage_logit.item() == pytest.approx(-6.0)
 
 
+def test_cascade_leakage_floor_closes_cross_slots():
+    cfg = ExperimentConfig.from_dict(
+        {
+            "model": {
+                "d_model": 16,
+                "n_slots": 4,
+                "slot_dim": 12,
+                "block_size": 3,
+                "state_type": "cascade_chain",
+                "cascade_init": "block_diagonal",
+                "cascade_leakage_init": -10.0,
+                "cascade_leakage_floor": -30.0,
+            },
+            "train": {"steps": 1},
+        }
+    ).model
+    transition = BlockTransition(cfg)
+    matrix = transition.normalize(transition.project(torch.randn(2, 4, 16)))
+    assert matrix is not None
+    view = matrix.view(2, 4, transition.n_blocks, transition.block_size, transition.n_sources, transition.block_size)
+    cross = transition.cross_mask.view(1, 4, 1, 1, transition.n_sources, 1)
+    cross_mass = (view * cross).sum(dim=(4, 5))
+    total_mass = view.sum(dim=(4, 5)).clamp_min(1e-9)
+    assert (cross_mass / total_mass).max().item() < 1e-10
+
+
 def test_cascade_source_masks():
     cfg = ExperimentConfig.from_dict(
         {
