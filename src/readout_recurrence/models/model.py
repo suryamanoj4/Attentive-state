@@ -2,11 +2,24 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 from torch import nn
 
 from ..config import ModelConfig
 from .layers import RecurrentLayer, TokenEncoder
 from .readouts import build_readout, maybe_adapt_readout
+
+
+def _layer_config(config: ModelConfig, index: int) -> ModelConfig:
+    """Return the config for one layer, applying an optional state-type mix."""
+    if not config.layer_state_types:
+        return config
+    state_type = config.layer_state_types[index]
+    # ``diagonal`` is the block_size=1 special case; keep the block size for
+    # the other layers in the stack.
+    block_size = 1 if state_type == "diagonal" else config.block_size
+    return dataclasses.replace(config, state_type=state_type, block_size=block_size)
 
 
 class RecurrentModel(nn.Module):
@@ -19,7 +32,9 @@ class RecurrentModel(nn.Module):
         self.out_dim = out_dim
 
         self.encoder = TokenEncoder(vocab_size, config)
-        self.layers = nn.ModuleList([RecurrentLayer(config) for _ in range(config.n_layers)])
+        self.layers = nn.ModuleList(
+            [RecurrentLayer(_layer_config(config, index)) for index in range(config.n_layers)]
+        )
         self.norm = nn.LayerNorm(config.d_model) if config.layer_norm else nn.Identity()
         self.readout = maybe_adapt_readout(
             build_readout(

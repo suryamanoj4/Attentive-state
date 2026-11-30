@@ -153,6 +153,10 @@ class ModelConfig:
 
     d_model: int = 128
     n_layers: int = 1
+    # Optional per-layer state types; e.g. ["diagonal", "block_diagonal"]
+    # gives a cheap stack with one dense tracking layer.  Empty means every
+    # layer uses ``state_type``.
+    layer_state_types: list[str] = field(default_factory=list)
 
     # State geometry.
     n_slots: int = 4
@@ -231,6 +235,12 @@ class ModelConfig:
             raise ValueError("model.d_model must be >= 1")
         if self.n_layers < 1:
             raise ValueError("model.n_layers must be >= 1")
+        if self.layer_state_types:
+            if len(self.layer_state_types) != self.n_layers:
+                raise ValueError("model.layer_state_types must have length n_layers")
+            bad = set(self.layer_state_types) - STATE_TYPES
+            if bad:
+                raise ValueError(f"unknown model.layer_state_types: {sorted(bad)}")
         if self.n_slots < 1:
             raise ValueError("model.n_slots must be >= 1")
         if self.slot_dim < 1:

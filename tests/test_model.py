@@ -81,6 +81,45 @@ def test_forward_backward_all_variants(state_type: str, readout: str):
     assert all(torch.isfinite(g).all() for g in grads)
 
 
+def test_layer_state_types_control_each_layer():
+    cfg = ExperimentConfig.from_dict(
+        {
+            "model": {
+                "d_model": 16,
+                "n_layers": 2,
+                "n_slots": 2,
+                "slot_dim": 8,
+                "block_size": 2,
+                "state_type": "block_diagonal",
+                "layer_state_types": ["diagonal", "block_diagonal"],
+                "readout": "gated_linear",
+                "readout_hidden": 8,
+            },
+            "task": {
+                "name": "mqar",
+                "mqar": {
+                    "n_keys": 8,
+                    "n_values": 8,
+                    "n_pairs": 2,
+                    "n_queries": 2,
+                    "eval_pairs": [2],
+                    "eval_distractors": [0],
+                },
+            },
+            "train": {"steps": 1},
+        }
+    )
+    task = build_task(cfg.task, seed=0)
+    model = build_model(cfg.model, task.vocab_size, task.out_dim)
+    assert model.layers[0].transition.state_type == "diagonal"
+    assert model.layers[0].transition.block_size == 1
+    assert model.layers[1].transition.state_type == "block_diagonal"
+    assert model.layers[1].transition.block_size == 2
+    batch = task.sample(2)
+    logits, _ = model(batch.input_ids)
+    assert logits.shape == (2, batch.input_ids.shape[1], task.out_dim)
+
+
 def test_parameter_breakdown_sums_to_total():
     cfg = make_config("cascade_chain", "attention")
     task = build_task(cfg.task, seed=0)
