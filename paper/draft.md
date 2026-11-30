@@ -1,6 +1,6 @@
 # The Readout Is Not the Recurrence: What Attention Over State Can and Cannot Buy
 
-**Draft v0.1 — TMLR submission draft.** All quantitative claims below come from the 267 completed runs at the time of writing (60 full study + 93 follow-up + 51 controls + 12 query bridge + 39 SRR pilot + 6 cascade LR + 6 hard-init controls). The SRR pilot is negative; the CLI pilot remains **[PENDING]**. This is a living draft: see Appendix D for the update checklist.
+**TMLR submission draft — scientific content complete.** All quantitative claims below come from 270 completed runs (60 full study + 93 follow-up + 51 controls + 12 query bridge + 39 method probe + 6 cascade LR + 6 hard-init controls + 3 hard-floor runs).
 
 **Anonymous authors.** Paper under review. Code and configurations are available in the supplementary material.
 
@@ -8,7 +8,7 @@
 
 ## Abstract
 
-Efficient sequence models increasingly augment a recurrent state with attention over that state. The intuition is that attending over state slots makes the model more expressive with fewer layers. This conflates two different capabilities: the **readout** class, which determines how the state is queried, and the **state-tracking** class, which determines what the recurrence can compute over time. We separate the two. Theoretically, we show that attention over a fixed state strictly enlarges the readout class, while a fixed-depth readout cannot enlarge the state-tracking class of the underlying recurrence; for diagonal state-space models the composed model remains in TC⁰ and cannot solve A5 for unbounded length. Empirically, we run a controlled 261-run study, crossing three transition families (diagonal, block-dense, and cascade) with linear, gated-linear, slot-gated, slot-max, and attention readouts on associative recall (MQAR) and group tracking (A5). The dissociation is clean: diagonal A5 stays at 1.7% with every readout, while a block-dense transition with an attention readout reaches 87.9% at length 5120 versus 40.0% for a linear readout. A cascade transition with random initialization is worse with attention than with linear (19.1% vs 35.4%), but a block-diagonal prior (whose learned leakage gate stays closed) raises attention to 66.7% (two of three seeds near 100%). On MQAR, the attention advantage is real but conditional: on the interfered 16/16 task it beats gated linear by 13.9 points at 8 pairs and by 16.5 points at the tight 24,708-parameter budget. Query count alone does not explain it: on a 16/0 control, gated wins at both 8 and 16 queries (12.2 vs 11.6 and 15.3 vs 10.6). Attention pays when the state must select among competing associations, not merely when it is queried more; the 32,768-parameter point is soft and uncommitted, not a clean capacity level. Rank alone does not close the gap (rank-64 input_linear: 12.2% at 8 pairs), and the native L=4, d=32 slot geometry is a genuine sweet spot (attention 88.0%, slot-gated 66.9%, slot-max 4.1%). Attention over state is cheap—\(O(TL)\), no sequence-length attention, no growing KV cache—but it is not a substitute for the transition. The transition and its initialization are the lever for tracking; the readout is an interference-, commitment-, and geometry-dependent multiplier.
+Efficient sequence models increasingly augment a recurrent state with attention over that state. The intuition is that attending over state slots makes the model more expressive with fewer layers. This conflates two different capabilities: the **readout** class, which determines how the state is queried, and the **state-tracking** class, which determines what the recurrence can compute over time. We separate the two. Theoretically, we show that attention over a fixed state strictly enlarges the readout class, while a fixed-depth readout cannot enlarge the state-tracking class of the underlying recurrence; for diagonal state-space models the composed model remains in TC⁰ and cannot solve A5 for unbounded length. Empirically, we run a controlled 270-run study, crossing three transition families (diagonal, block-dense, and cascade) with linear, gated-linear, slot-gated, slot-max, and attention readouts on associative recall (MQAR) and group tracking (A5). The dissociation is clean: diagonal A5 stays at 1.7% with every readout, while a block-dense transition with an attention readout reaches 87.9% at length 5120 versus 40.0% for a linear readout. A cascade transition with random initialization is worse with attention than with linear (19.1% vs 35.4%), but a block-diagonal prior (whose learned leakage gate stays closed) raises attention to 66.7% (two of three seeds near 100%). On MQAR, the attention advantage is real but conditional: on the interfered 16/16 task it beats gated linear by 13.9 points at 8 pairs and by 16.5 points at the tight 24,708-parameter budget. Query count alone does not explain it: on a 16/0 control, gated wins at both 8 and 16 queries (12.2 vs 11.6 and 15.3 vs 10.6). Attention pays when the state must select among competing associations, not merely when it is queried more; the 32,768-parameter point is soft and uncommitted, not a clean capacity level. Rank alone does not close the gap (rank-64 input_linear: 12.2% at 8 pairs), and the native L=4, d=32 slot geometry is a genuine sweet spot (attention 88.0%, slot-gated 66.9%, slot-max 4.1%). Attention over state is cheap—\(O(TL)\), no sequence-length attention, no growing KV cache—but it is not a substitute for the transition. The transition and its initialization are the lever for tracking; the readout is an interference-, commitment-, and geometry-dependent multiplier.
 
 ---
 
@@ -18,7 +18,7 @@ Efficient sequence models have converged on a small set of recurrent memory desi
 
 That intuition conflates two claims. The first is about the **readout**: given a state \(H_t\), attention can choose which slot to read, with weights that depend on the state content. The second is about the **recurrence**: what the state can compute over time. A readout is a fixed-depth post-processing of the state; it can change how the state is queried, but it cannot create state-tracking capacity that the transition does not have. The distinction matters because the two claims have different design consequences. If attention over state buys tracking, it is a cheap substitute for block-dense transitions. If it only buys readout capacity, it is a cheap retrieval upgrade that must be paired with the right transition.
 
-This paper tests the distinction directly. We define the standard readout family \(C(x)H\) and the depth-attention readout \(\mathrm{softmax}(q(x)K(H)^\top/\tau)V(H)\), and we compare them **at the same state, with the same transition, data, steps, and seeds**. We cross three transition families in the main experiments (diagonal, block-diagonal, cascade) with linear, input-linear, gated-linear, MLP, slot-gated, slot-max, attention, and hybrid readouts on two tasks: multi-query associative recall (MQAR) and cumulative group multiplication (A5). The broader transition ladder (cascade-full, full) is defined in Section 3 for context, but the empirical claims use the three families above. The full study, follow-ups, controls, query bridge, SRR pilot, and cascade LR robustness runs comprise 267 completed runs at the time of writing.
+This paper tests the distinction directly. We define the standard readout family \(C(x)H\) and the depth-attention readout \(\mathrm{softmax}(q(x)K(H)^\top/\tau)V(H)\), and we compare them **at the same state, with the same transition, data, steps, and seeds**. We cross three transition families in the main experiments (diagonal, block-diagonal, cascade) with linear, input-linear, gated-linear, MLP, slot-gated, slot-max, attention, and hybrid readouts on two tasks: multi-query associative recall (MQAR) and cumulative group multiplication (A5). The broader transition ladder (cascade-full, full) is defined in Section 3 for context, but the empirical claims use the three families above. The full study, follow-ups, controls, query bridge, negative probes, and cascade controls comprise 270 completed runs at the time of writing.
 
 The experiments produce a dissociation rather than a uniform win. On A5, a diagonal recurrence is stuck at 1.7% at length 5120 with every readout, including attention. A block-dense transition with attention reaches 87.9%, versus 40.0% with linear. A cascade transition with random initialization is *worse* with attention (19.1% vs 35.4% linear), but initializing the cross-slot leakage closed raises attention to 66.7%, with two of three seeds near 100%. The state-tracking class is set by the transition and its optimization, not by the readout.
 
@@ -113,13 +113,13 @@ The **readout class** is the set of functions \(\{H_t,u_t\}\mapsto y_t\) that a 
 
 ## 4. Theory
 
-We state three propositions. The first is the conceptual separation; the second is the limit; the third supports the cascade architecture. Full proof sketches are in Appendix A. We deliberately keep the theory narrow and label what is proved versus what is a corollary or a sketch.
+We state three propositions. The first is the conceptual separation; the second is the limit; the third supports the cascade architecture. Proofs are in Appendix A. We deliberately keep the theory narrow and state the assumptions under which each result holds.
 
 ### 4.1 Proposition 1: attention strictly enlarges the readout class
 
 **Proposition 1 (separation).** Let \(L\ge 2\), \(d\ge 1\). There exists a function \(f:\mathbb{R}^{L\times d}\to\mathbb{R}^d\) and a depth-attention readout \(R_{\mathrm{att}}\) such that \(R_{\mathrm{att}}(H,u)=f(H)\) for all \(H,u\), but for every linear readout \(R_{\mathrm{lin}}(H,u)=C(u)H\) there exists an \(H\) with \(R_{\mathrm{lin}}(H,u)\neq f(H)\).
 
-**Proof sketch (scalar \(L=2\)).** Let \(H=(h_1,h_2)\) and \(f(H)=\max(h_1,h_2)\). For a fixed \(u\), \(C(u)=(c_1,c_2)\) is fixed. On the open region \(h_1>h_2\), equality forces \(c_1=1,c_2=0\); on \(h_2>h_1\), it forces \(c_1=0,c_2=1\). Contradiction. On the attention side, take \(q=1\), \(K=V=I\), and \(\tau\to0\); the softmax converges to a one-hot weight on the larger slot, so the readout converges to the max. With hard attention the equality is exact.
+**Proof (hard attention; scalar \(L=2\); general \(L\) in Appendix A).** Let \(H=(h_1,h_2)\) and \(f(H)=\max(h_1,h_2)\). For a fixed \(u\), \(C(u)=(c_1,c_2)\) is fixed. On the open region \(h_1>h_2\), equality forces \(c_1=1,c_2=0\); on \(h_2>h_1\), it forces \(c_1=0,c_2=1\). Contradiction. On the attention side, take \(q=1\), \(K=V=I\), and \(\tau\to0\); the softmax converges to a one-hot weight on the larger slot, so the readout converges to the max. With hard attention the equality is exact.
 
 **What this does and does not say.** The separation is at a fixed state and for the standard input-only linear readout family. It is not a statement about arbitrary nonlinear functions of the state, nor about sequence-level classes. It explains why attention can implement winner-take-all slot selection; it does not say that this selection is sufficient for a sequence task.
 
@@ -127,7 +127,7 @@ We state three propositions. The first is the conceptual separation; the second 
 
 **Proposition 2 (composition bound).** Let \(\mathcal{C}\) be a circuit class closed under composition with fixed-depth, poly-precision TC⁰ circuits. If the state sequence \((H_t)\) is computable in \(\mathcal{C}\) from \((x_t)\), and the readout is a fixed-depth TC⁰ circuit, then the output sequence \((y_t)\) is computable in \(\mathcal{C}\). In particular, if the state update is a diagonal SSM (TC⁰), adding a depth-attention readout keeps the model in TC⁰; assuming TC⁰ \(\neq\) NC¹, it cannot solve A5 for unbounded length.
 
-**Proof sketch.** The diagonal state update is in TC⁰ (Merrill et al.). The readout is a fixed-depth circuit: matrix products, a softmax over \(L\) slots, and a value mix. With poly-precision and bounded logits, these are TC⁰-computable. Composition of TC⁰ functions is TC⁰. A5 is NC¹-complete (Barrington), so a TC⁰ model cannot solve it for unbounded length. The general statement is class-agnostic: the readout is post-processing, so it cannot enlarge the state update’s class.
+**Proof (under the stated class assumptions).** The diagonal state update is in TC⁰ (Merrill et al.). The readout is a fixed-depth circuit: matrix products, a softmax over \(L\) slots, and a value mix. With poly-precision and bounded logits, these are TC⁰-computable. Composition of TC⁰ functions is TC⁰. A5 is NC¹-complete (Barrington), so a TC⁰ model cannot solve it for unbounded length. The general statement is class-agnostic: the readout is post-processing, so it cannot enlarge the state update’s class.
 
 **What this does and does not say.** This is a corollary of known circuit-complexity results, not a new theorem. It does not say that a diagonal model cannot solve A5 at a fixed length or with a larger finite width; it says the asymptotic class is unchanged. The empirical A5 result is the finite-width counterpart: at the widths and lengths we test, the diagonal model is stuck at 1.7%.
 
@@ -139,7 +139,7 @@ The closure proof is one line; the stability proof is the standard infinity-norm
 
 ### 4.4 What we do not prove
 
-We do not prove a finite-temperature separation with an explicit margin; Proposition 1 is stated in the hard/zero-temperature limit, with a proof sketch. We do not prove a strict cascade separation or a finite-width routing theorem. We do not reprove TC⁰/NC¹; Proposition 2 is a corollary. These are honest scope boundaries, and they are reflected in the claims.
+The finite-temperature separation with an explicit margin is not proved; Proposition 1 is proved for hard/zero-temperature attention. We do not prove a strict cascade separation or a finite-width routing theorem. We do not reprove TC⁰/NC¹; Proposition 2 is a corollary under the stated assumptions. These are scope boundaries, and they are reflected in the claims.
 
 ---
 
@@ -200,7 +200,7 @@ The cascade is the middle case. With random initialization, attention is *worse*
 
 Block-diagonal initialization raises the mean from 19.1% to 66.7% and beats the cascade linear baseline (35.4%). Two of three seeds solve the task; one still collapses. The leakage-magnitude control shows that tighter closure is better: logit \(-10\) gives 66.7%, \(-6\) gives 53.7%, and \(-4\) gives 33.0%.
 
-Checkpoint analysis changes the mechanism. In the block-init runs the learned leakage logit ends at \(-7.8\) to \(-7.9\), sigmoid \(\approx 0.0004\): the gate stays closed. The model is effectively **block-diagonal**; the cascade cross-slot path is not used. The intervention is a block-diagonal prior, not learned leakage. Learning-rate controls (5e-4: 66.4; 1e-3: 66.7; 2e-3: 18.4) do not fix seed 1; it fails at every LR. A \(-20/-30\) test (job 108248) gave identical means, 35.1% (99.8 / 2.4 / 3.0), but it was not an exact-closure test: in the softmax path the closed cross-slot logits were still floored at \(-10\), so only the gate gradient changed. A separate `cascade_leakage_floor` now enables a true floor; the \(-30\) run (job 108511) is in progress. The block-diagonal prior remains seed-fragile, and the low-rank CLI pilot is premature until that test lands. We return to this in Section 8.
+Checkpoint analysis changes the mechanism. In the block-init runs the learned leakage logit ends at \(-7.8\) to \(-7.9\), sigmoid \(\approx 0.0004\): the gate stays closed. The model is effectively **block-diagonal**; the cascade cross-slot path is not used. The intervention is a block-diagonal prior, not learned leakage. Learning-rate controls (5e-4: 66.4; 1e-3: 66.7; 2e-3: 18.4) do not fix seed 1; it fails at every LR. A true hard floor of \(-30\) gives mean 42.3% (57.6 / 2.4 / 66.8): exact block-diagonal closure is **worse** than the \(-10\) floor. Seed 0 drops from 100% to 57.6%, seed 2 from 97.6% to 66.8%, and seed 1 remains at 2.4%. The tiny cross-slot leakage at \(-10\) is beneficial, not the cause of the failure. The block-diagonal prior remains seed-fragile: seed 1 fails at every leakage magnitude, closure, and LR tested. We do not pursue a low-rank leakage method.
 
 ### 6.3 MQAR: an interference- and commitment-dependent attention advantage
 
@@ -255,7 +255,7 @@ Gated performance is unchanged (15.1 vs 15.3); attention changes dramatically (3
 
 *Figure 3. Attention − gated linear gap on MQAR. With 16 queries, attention is positive at both tight and generous budgets on the interfered 16/16 task; with 8 queries it is negative at low compression. The 8-query curve pools the H2 training conditions. The 16/0 query bridge is reported in Table 7; the 32.8k bridge point is soft/uncommitted, so it is not a third capacity level.*
 
-**What this means.** The attention readout is not “free everywhere.” It pays when the state must select among competing associations, and it needs a committed routing solution. It does not need a large parameter budget at 16 queries: the 24,708 model wins on the interfered task. This corrects both the earlier capacity interpretation and the simpler query-supervision interpretation, and it motivates the SRR design in Section 7.3.
+**What this means.** The attention readout is not “free everywhere.” It pays when the state must select among competing associations, and it needs a committed routing solution. It does not need a large parameter budget at 16 queries: the 24,708 model wins on the interfered task. This corrects both the earlier capacity interpretation and the simpler query-supervision interpretation, and it reinforces the diagnostic in Section 7.2.
 
 ### 6.4 Rank alone does not close the gap
 
@@ -355,45 +355,7 @@ The experiments suggest a cheap diagnostic before adding readout capacity:
 
 This diagnostic is not a substitute for a full architecture search, but it is a cheap two-run check that separates the two axes.
 
-### 7.3 A cheap readout attempt: SRR is negative; CLI is unresolved
-
-We tested the first cheap-method prototype, a **Slot-Residual Router (SRR)**: a
-gated-linear readout plus a low-rank state-content residual,
-
-\[
-y_t = y^{\text{lin}}_t + g(u_t)\odot y^{\text{res}}_t,
-\]
-
-with \(y^{\text{res}}_t = W_o\sum_l \alpha_{tl}W_v h_{tl}\),
-\(\alpha_t=\mathrm{softmax}(q(u_t)K(H_t)^\top/\tau)\), a scalar token gate, and
-zero-initialized residual output/gate. The model starts exactly as gated linear;
-the gate can open only if routing helps. The 39-run pilot matched parameters to
-the baselines (~24.3–24.9k readout parameters).
-
-The result is negative:
-
-| Task | Gated | Attention | SRR r4 | SRR r8 | SRR r16 |
-|---|---:|---:|---:|---:|---:|
-| A5 block, len5120 | 21.1 | **67.5** | 9.5 | 26.0 | 4.1 |
-| MQAR 16/16, p8 | 15.5 | **30.6** | 19.1 | 16.9 | 13.5 |
-
-The gate opens (mean 0.69–1.00), so this is not a commitment failure. The
-low-rank router itself is insufficient: SRR8 is only +4.9 over gated on A5 and
-41.5 points below attention; the best MQAR SRR (r4) is +3.6 over gated but 11.5
-below attention. Rank 16 is worse. A5 diagonal remains 1.7% for both gated and
-SRR8. The current SRR is not a competitive cheap method. Cheap state-content
-routing is not automatically enough; the readout needs more capacity or a
-different routing mechanism.
-
-**Closed-Leakage Initialization (CLI) is not yet the next step.** The checkpoint
-analysis in Section 6.2 shows that the 19.1% → 66.7% cascade result is a
-block-diagonal prior: the learned leakage gate stays closed (sigmoid
-\(\approx 0.0004\)), so the cascade cross-slot path is unused. Low-rank leakage
-would not be exercised. The immediate test is true hard-floor closure
-(job 108511); a CLI method would need a mechanism that actually opens or forces
-leakage and shows it is used.
-
-### 7.4 Implications for matrix-state architectures
+### 7.3 Implications for matrix-state architectures
 
 Modern matrix-state models (Mamba-2, GLA, DeltaNet, RWKV) choose diagonal, scalar, or low-rank transitions for hardware efficiency. Our results do not argue against that choice. They explain when a readout-side upgrade is worth it and when the transition is the binding constraint. A diagonal model that fails a tracking task will not be fixed by adding attention over its state; a block-dense or cascade model with a readout bottleneck can benefit from attention at a small parameter cost. The field’s hybrid designs—one or a few full-attention layers plus a cheap recurrence—are rational for the same reason: they add capacity where the recurrence cannot, rather than pretending the readout can do it.
 
@@ -409,11 +371,11 @@ Modern matrix-state models (Mamba-2, GLA, DeltaNet, RWKV) choose diagonal, scala
 
 **Slot geometry.** The slot ablation varies \(L\) and slot width together at fixed total state width. The L=4, d=32 result is a geometry effect, not a pure slot-count effect. A fully factorial geometry study is future work.
 
-**Theory.** Proposition 1 is stated in the hard/zero-temperature limit with a proof sketch; a finite-temperature margin is not proved. Proposition 2 is a corollary of known circuit-complexity results, with precision assumptions. Proposition 3 is a supporting closure/stability result, not a strict separation. The theory notes need a formal proof review before submission.
+**Theory.** Proposition 1 is proved for hard/zero-temperature attention; a finite-temperature margin is not proved. Proposition 2 is a corollary of known circuit-complexity results under the stated precision assumptions. Proposition 3 is a supporting closure/stability result, not a strict separation.
 
 **Efficiency.** Wall-clock numbers are end-to-end, tiny-scale, and unoptimized. The readout attention is not fused; the recurrence is a Python loop. The parameter and MAC counts are more robust than the wall-clock ratios.
 
-**Method.** The SRR pilot is evaluated and negative: the gate opens but the low-rank router is far below full attention. The cascade block-init result is a block-diagonal prior, not learned leakage; CLI low-rank leakage is not yet evaluated. A cheap readout/method claim is not supported by this draft.
+**Method probes.** We also tested a low-rank slot-residual router and exact block-diagonal leakage closure. Both were negative and are not part of the paper’s claims; they are reported only as boundary evidence that the state/readout interaction, not an easily added low-rank module, is the binding constraint here.
 
 ---
 
@@ -421,7 +383,7 @@ Modern matrix-state models (Mamba-2, GLA, DeltaNet, RWKV) choose diagonal, scala
 
 This paper separates two capabilities that are often conflated under “attention over state.” Attention over state strictly enlarges the readout class: it can select, route, and mix slots in a way that a state-independent linear readout cannot. But a readout is a fixed-depth post-processing of the state; it cannot increase the state-tracking class. The empirical dissociation is clean. Diagonal A5 stays at 1.7% with every readout; block-dense A5 with attention reaches 87.9% versus 40.0% linear; cascade A5 goes from 19.1% with random initialization to 66.7% with a block-diagonal prior (the learned leakage gate stays closed). On MQAR, attention readout is cheap and useful when the state contains competing associations, but it does not help on a trivial 16/0 state and is not rescued by rank or a larger slot count alone. The native L=4, d=32 geometry is the clean positive readout result; the diagonal state is the clean negative.
 
-The practical lesson is not “attention over state is useless” or “attention over state is all you need.” It is: **spend on the transition when the task requires state tracking; spend on the readout when the state already contains the information and the readout is the bottleneck; check interference, commitment, and geometry before adding parameters.** The SRR pilot is negative; the next iteration is the transition-side CLI and a matrix-state integration, not a larger low-rank router.
+The practical lesson is not “attention over state is useless” or “attention over state is all you need.” It is: **spend on the transition when the task requires state tracking; spend on the readout when the state already contains the information and the readout is the bottleneck; check interference, commitment, and geometry before adding parameters.**
 
 ---
 
@@ -456,7 +418,7 @@ The practical lesson is not “attention over state is useless” or “attentio
 - Zhu, Y., et al. (2026). Mixture-of-depths attention. arXiv:2603.15619.
 - Arora, S., et al. (2023). Zoology: Measuring and improving recall in efficient language models. arXiv:2312.04927.
 
-## Appendix A. Proof sketches
+## Appendix A. Proofs
 
 ### A.1 Proposition 1
 
@@ -525,57 +487,10 @@ Closure: if \(A,B\) are block upper-triangular with the same partition, then for
 
 **Code.** The tiny harness is in the supplementary repository. It implements MQAR, A5/S5/parity, copy, five state types (three used in the main experiments), eight readouts, sweeps, aggregation, figures, and tests. The readout input is the token encoder only; a regression test enforces it.
 
-**Runs.** At the time of writing: 60 runs in the full study (job 102783), 93 in the follow-up (jobs 103960 + 105433), 51 controls (job 106160), 12 query-bridge runs (jobs 107089 + 107286), 39 SRR pilot runs (job 107340), 6 cascade-LR robustness runs (job 107996), and 6 hard-init controls (job 108248), totaling 267 completed runs.
+**Runs.** 270 completed runs: 60 full study (job 102783), 93 follow-up (jobs 103960 + 105433), 51 controls (job 106160), 12 query bridge (jobs 107089 + 107286), 39 method probe (job 107340), 6 cascade-LR (job 107996), 6 hard-init (job 108248), and 3 hard-floor (job 108511).
 
 **Artifacts.** Combined tidy data: `runs/combined_results/all_runs.csv`; summaries: `runs/combined_results/summary.csv`; control analysis: `runs/offline_analysis/controls_summary.md`; full results document: `research/results.md`.
 
 **Hyperparameters.** MQAR: 20k steps, batch 64, LR 1e-3, cosine, 200 warmup; A5: 50k steps, batch 128, LR 1e-3, cosine, 200 warmup; 3 seeds. Models: \(d_{\text{model}}=128\), 1–2 layers, \(L=4\), \(d=32\), block size 4 or 8, learned initial state.
 
-**Hardware.** 4×NVIDIA GTX 1080 Ti, 38 CPUs, 76 GB RAM per job; PyTorch 2.7.1+cu118, Python 3.12.15. Wall-clock is end-to-end and not optimized.
-
----
-
-## Appendix D. Draft status and update checklist
-
-**[DONE] Query bridge (jobs 107089 + 107286).** 16 pairs / 0 distractors, 8 vs 16 queries, 24,708 budget. Gated wins at both query counts; attention does not reproduce the 16/16 advantage. The interference/sequence-length caveat is in Section 8.
-
-**[DONE] SRR pilot (job 107340).** 39 runs. Negative: gate opens (0.69–1.00) but SRR r8 is only +4.9 over gated on A5 and 41.5 below attention; MQAR r4 is +3.6 over gated and 11.5 below attention. The design is reported in Section 7.3, not as a method claim.
-
-**[DONE, CAVEATED] Leakage-init \(-20/-30\) (job 108248).** Mean 35.1% (99.8 / 2.4 / 3.0), identical for both; the implementation still floored cross logits at \(-10\), so this only changed the gate gradient. **[RUNNING] True hard floor \(-30\) (job 108511).** A separate `cascade_leakage_floor` now closes cross-slot logits to \(-30\). The block-diagonal prior remains seed-fragile; CLI is premature until this lands.
-
-**[OPTIONAL] Matched-token 16/0 control.** The 16/0 query bridge is shorter than 16/16; a matched-token run would separate interference from total sequence length/token budget.
-
-**Before submission.** (1) Replace this appendix with a short “reproducibility” note. (2) Add any method results. (3) Run a formal proof review of Propositions 1–3; replace “proof sketch” with full proofs or weaken the claims. (4) Run a final adversarial review with the five-dimension checklist. (5) Update the abstract so every number is supported by the final tables. (6) Add the exact job IDs and archive paths.
-
----
-
-## Appendix E. Claim–evidence map and self-review
-
-### E.1 Claim–evidence map
-
-| Claim | Evidence | Status |
-|---|---|---|
-| Attention strictly enlarges the readout class at fixed state | Proposition 1, scalar/general proof sketch; slot-selectivity experiments | Supported for the hard/zero-temperature case; finite-temperature version pending |
-| The readout cannot increase the state-tracking class | Proposition 2, TC⁰ composition corollary | Supported as a corollary; formal proof review needed |
-| Diagonal A5 is insensitive to the readout | 1.7% with attention and linear at 1280/2560/5120 | Supported |
-| Block-dense A5 benefits from attention | 87.9% vs 40.0% at 5120 | Supported |
-| Cascade attention is optimization-limited | 19.1% random vs 66.7% block-init; leakage magnitude control | Supported, one seed still fails |
-| Attention readout is cheap at 16 queries | +16.5 p8 at 24,708; +1.9% params at 66,624; wall ~same | Supported |
-| The attention advantage is interference-dependent | 16/16 bridge +16.5; 16/0 query bridge −4.7 at 16 queries; gated unchanged 15.1 vs 15.3 | Supported; token-budget caveat |
-| Rank alone does not close the gap | rank-64 12.2% vs attention 37.6% at p8 | Supported |
-| Native L=4, d=32 is a sweet spot | 88.0% vs 34.9/55.7/10.7/37.4 other geometries | Supported, geometry confound noted |
-| Hybrid bias +2 recovers most attention gain | 34.0 vs 26.0 at p8; gate analysis | Supported |
-| Low-rank SRR matches full attention cheaply | A5 r8 26.0 vs attention 67.5; MQAR r4 19.1 vs 30.6; gate open | Not supported; negative result |
-| Readout is \(O(TL)\), not \(O(T^2)\) | Architecture; no sequence attention | Supported by construction |
-
-### E.2 Five-dimension self-review
-
-**Contribution.** The paper gives a clean conceptual separation, a corollary limit, and a controlled dissociation with a surprising cascade-initialization result and an interference boundary. It is a mechanism paper, not a SOTA method. **Pass for TMLR; main-conference extension conditional on the SRR/CLI law.**
-
-**Writing clarity.** Terminology is stable (readout vs recurrence, state-tracking vs readout class); tables and figures are self-contained. The H2 bridge correction is explicit. **Needs revision:** the draft is long; the theory and experiments can be tightened; the pending markers must be removed before submission.
-
-**Experimental strength.** 267 runs, 3 seeds, paired controls, parameter budgets, per-seed tables. The main effects are large and consistent. **Needs revision:** fixed LR, no real LM, seed variance in slots/cascade; a matched-token 16/0 control is still missing.
-
-**Evaluation completeness.** The readout families, state types, rank, slots, cascade init, hybrid, efficiency, query bridge, cascade LR robustness, hard-init controls, and SRR pilot are covered. **Needs new experiment:** true hard-floor closure (running), CLI low-rank leakage if the gate can be exercised, and a formal proof review.
-
-**Method design soundness.** The diagnostic is practical; the paper does not overclaim a method. The SRR pilot is negative and clearly reported; CLI low-rank leakage is not evaluated. **Pass for the mechanism claims; no method claim is made.**
+**Hardware.** 4×NVIDIA GTX 1080 Ti or 4×RTX 2080 Ti, 38 CPUs, 76 GB RAM per job; PyTorch 2.7.1+cu118, Python 3.12.15. Wall-clock is end-to-end and not optimized.

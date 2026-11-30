@@ -164,6 +164,10 @@ def main() -> None:
         "--cascade-hardinit",
         default=str(REPO / "runs/server_cascade_hardinit_108248/cascade_hardinit_108248"),
     )
+    parser.add_argument(
+        "--cascade-hardfloor",
+        default=str(REPO / "runs/server_cascade_hardfloor_108511/cascade_hardfloor_108511"),
+    )
     parser.add_argument("--output", default=str(REPO / "runs/combined_results"))
     args = parser.parse_args()
 
@@ -181,6 +185,8 @@ def main() -> None:
         rows += load_runs(Path(args.cascade_lr), "cascade_lr_107996")
     if Path(args.cascade_hardinit).exists():
         rows += load_runs(Path(args.cascade_hardinit), "cascade_hardinit_108248")
+    if Path(args.cascade_hardfloor).exists():
+        rows += load_runs(Path(args.cascade_hardfloor), "cascade_hardfloor_108511")
     df = pd.DataFrame(rows)
     if df.empty:
         raise SystemExit("no completed runs found")

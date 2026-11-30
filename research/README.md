@@ -77,13 +77,14 @@ The main risk is the proofs. The plan is a theory co-author for Propositions 1�
 - Code: first implementation pass complete (`src/readout_recurrence/`, `configs/`, `tests/`, `Makefile`). MQAR, A5/S5/parity, copying, all five state types, six readouts, sweeps, aggregation, and plots are implemented. Tests pass.
 - Pilot runs: A5 is learnable with the current transition/initial-state design (99.2% at length 8, 86.0% at length 16 after 20k tiny-model steps). On the corrected MQAR harness, attention reaches 48.6% on 4 pairs vs. 25.0% for matched gated linear; the full `C_t H_t` readout matches attention (48.6%), and the hybrid is worse (35.9%). One seed, 5k steps — a signal, not a result. See [`code-and-pilot-log.md`](code-and-pilot-log.md).
 - A readout state leak was found and fixed: the readout input is now the token-encoder output only, not the post-layer residual. A regression test enforces it; pre-fix runs are contaminated.
-- Full experiments: 60-run study, 93-run follow-up, 51 controls, 12 query-bridge runs, and 39 SRR pilot + 6 cascade LR runs complete (261 runs, 0 failed). Combined results, tables, and revised claims are in [`results.md`](results.md).
+- Full experiments: 60-run study, 93-run follow-up, 51 controls, 12 query-bridge runs, 39 method-probe runs, 6 cascade-LR runs, 6 hard-init controls, and 3 hard-floor runs complete (270 runs, 0 failed). Combined results, tables, and revised claims are in [`results.md`](results.md).
 - Controls: H2 capacity bridge, slot geometry, cascade leakage magnitude, and offline hybrid-gate analysis complete (job 106160).
 - Query bridge: complete (jobs 107089 + 107286). At 16/0, gated wins at 8 and 16 queries; the 16/16 attention advantage is interference-dependent, not query-count-only.
 - SRR pilot: complete (job 107340). Negative: gate opens, but low-rank SRR is far below full attention. The current SRR is not a competitive cheap method.
 - Cascade LR robustness: complete (job 107996). Lower LR does not fix seed 1; higher LR hurts. Checkpoint analysis shows the leakage gate stays closed; the cascade block-init result is a block-diagonal prior, not learned leakage.
-- Hard-init controls: job 108248 (−20/−30) gave 35.1% mean (99.8/2.4/3.0) but the implementation still floored cross logits at −10. True hard-floor run (cascade_leakage_floor=−30) is job 108511.
-- Next: (1) decide whether the cascade/leakage path is viable, (2) review Proposition 1 and the scalar `L=2, d=1` proof.
+- Hard-init controls: job 108248 (−20/−30) gave 35.1% mean (99.8/2.4/3.0) but the implementation still floored cross logits at −10.
+- Hard-floor closure: job 108511 gave 42.3% mean (57.6/2.4/66.8), worse than the −10 floor (66.7%). Seed 1 fails under every leakage/LR condition. The leakage-method path is not pursued.
+- Status: scientific work complete; paper draft and results docs updated. Remaining work is paper production (LaTeX, proofreading) and optional future extensions.
 
 ## Code quickstart
 

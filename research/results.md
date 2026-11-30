@@ -2,7 +2,7 @@
 
 Combined results from the full 60-run study (`102783`), the 93-run follow-up
 matrix (`103960` + `105433`), 51 controls (`106160`), the 12-run query bridge
-(`107089` + `107286`), the 39-run SRR pilot (`107340`), 6 cascade-LR runs (`107996`), and 6 hard-init controls (`108248`). All 267 runs
+(`107089` + `107286`), the 39-run SRR pilot (`107340`), 6 cascade-LR runs (`107996`), 6 hard-init controls (`108248`), and 3 hard-floor runs (`108511`). All 270 runs
 completed.
 
 ## Data and provenance
@@ -16,8 +16,9 @@ completed.
 | SRR pilot | 39 runs, job `107340` |
 | Cascade LR robustness | 6 runs, job `107996` |
 | Hard-init controls | 6 runs, job `108248` |
-| Total completed | **267 runs**, 3 seeds per cell where applicable |
-| Combined tidy data | `runs/combined_results/all_runs.csv` (1,992 metric rows) |
+| Hard-floor closure | 3 runs, job `108511` |
+| Total completed | **270 runs**, 3 seeds per cell where applicable |
+| Combined tidy data | `runs/combined_results/all_runs.csv` (2,019 metric rows) |
 | Aggregated data | `runs/combined_results/summary.csv` |
 | Generated tables | `runs/combined_results/key_tables.md` |
 | Follow-up archive | `runs/server_followups_105433/readout_followups_105433.tgz` |
@@ -26,6 +27,7 @@ completed.
 | SRR pilot tree | `runs/server_srr_107340/srr_pilot_107340/` |
 | Cascade LR tree | `runs/server_cascade_lr_107996/cascade_lr_107996/` |
 | Hard-init tree | `runs/server_cascade_hardinit_108248/cascade_hardinit_108248/` |
+| Hard-floor tree | `runs/server_cascade_hardfloor_108511/cascade_hardfloor_108511/` |
 | Follow-up run tree | `runs/server_followups_105433/followups_103960/` |
 | Full-run tree | `runs/server_102783/full_102783/` |
 | Reproduction script | `scripts/combine_results.py` |
@@ -96,13 +98,17 @@ Learning-rate controls do not fix the failing seed:
 Seed 1 fails at every LR, so the failure is not a learning-rate issue.
 
 A follow-up with leakage init \(-20/-30\) (job `108248`) gave identical results,
-mean 35.1% (99.8 / 2.4 / 3.0), but it was **not an exact-closure test**. In the
-softmax path the closed cross-slot logits were still set to a fixed \(-10\) floor;
-the init only changed the gate’s gradient path. The forward cross-slot mass was
-therefore essentially unchanged. This is now fixed by a separate
-`cascade_leakage_floor`; a true floor \(-30\) run (job `108511`) is in progress.
-The block-diagonal prior remains seed-fragile, and the low-rank CLI pilot is
-premature until the hard-floor test lands.
+mean 35.1% (99.8 / 2.4 / 3.0), but it was **not an exact-closure test**: the
+softmax path still floored closed cross-slot logits at \(-10\), so only the gate
+gradient changed. A true hard floor was then implemented as
+`cascade_leakage_floor`.
+
+The true \(-30\) floor (job `108511`) gave mean 42.3% at 5120
+(57.6 / 2.4 / 66.8). Exact block-diagonal closure is **worse** than the \(-10\)
+floor (66.7% mean): seed 0 drops from 100% to 57.6%, seed 2 from 97.6% to 66.8%,
+and seed 1 remains at 2.4%. The tiny cross-slot leakage at \(-10\) is beneficial,
+not the cause of the failure. The block-diagonal prior remains seed-fragile, and
+the low-rank CLI path is not supported by the evidence.
 
 ## 2. MQAR: an interference- and capacity-sensitive attention advantage
 
@@ -414,34 +420,27 @@ The clean dissociation is:
   The paper’s MQAR claim is not “attention needs more parameters” or “more
   queries”; it is “attention pays under interference and needs a committed
   routing solution.” The token-budget caveat remains.
-- **The cheap-method direction is now SRR.** The controls changed the design
-  target from “give attention more capacity” to “make a cheap residual readout
-  that starts linear and commits only when it can.” A first `slot_residual`
-  readout is implemented in the codebase; pilot configs are in `configs/srr/`.
-- **A main-conference extension is still conditional.** The missing ingredient is
-  a law: a measured capacity threshold (budget/query/slot geometry) that predicts
-  when attention wins. The H2 bridge is the first step toward that law. The
-  cascade-init and slot-geometry results could become the other axes.
+- **Two cheap-method probes were negative.** A low-rank slot-residual router and
+  a low-rank/closed-leakage cascade did not beat the simpler alternatives. They
+  are reported as negative controls, not as a method direction.
+- **The main open question is optimization, not architecture.** The block-dense
+  readout and the block-diagonal prior are seed-sensitive; seed 1 fails on A5
+  under every leakage/LR condition tested. A robust optimization study is the
+  natural next step if the work is extended.
 
-### Recommended next experiments
+### Open questions for future work
 
-The control batch (job 106160) has now been run: H2 bridge, slot geometry,
-cascade leakage magnitude, and offline hybrid-gate analysis.
+The controlled study is complete. The remaining questions are:
 
-1. **Query bridge (complete, jobs 107089 + 107286).** 16 pairs / 0 distractors,
-   8 vs 16 queries, attention vs gated at 24,708. Gated wins at both query
-   counts; attention does not reproduce the 16/16 advantage. A matched-token
-   control (16/0 with longer sequences or more steps) would separate interference
-   from total token budget.
-2. **Cascade seed robustness.** A small LR sweep (6–9 runs) is still needed:
-   the failing seed is 2.4% at every leakage initialization, so it is not a
-   leakage-magnitude issue. Test whether it is an LR/optimization failure before
-   CLI.
-3. **SRR pilot.** Use the implemented `slot_residual` readout at L=4, d=32:
-   A5 block/diagonal, MQAR dense-query and 16/0, ranks 4/8/16, gate bias/
-   annealing. This is the next main experiment.
-4. **CLI pilot.** After the cascade robustness check, test low-rank leakage
-   ranks 1/2/4 with closed initialization.
+1. **Matched-token 16/0 control.** The 16/0 query bridge is shorter than 16/16;
+   matching total tokens would separate interference from sequence length.
+2. **Robust block-diagonal optimization.** Seed 1 fails on A5 under every
+   leakage/LR condition tested. A focused optimization study (initialization,
+   attention temperature/commitment, seed averaging) is the natural extension.
+3. **Formal proof review.** Proposition 1 is hard/zero-temperature; Proposition 2
+   is a corollary. Tighten or explicitly scope the claims.
+4. **Real-data check.** A 10M–50M matrix-state language-model study would test
+   whether the dissociation survives outside the synthetic probes.
 
 ## 9. Control update (job 106160, 51 runs)
 
@@ -478,8 +477,9 @@ Tighter closure is better; opening the leakage earlier hurts. Seed 1 is 2.4% at
 all three values, so its failure is not caused by leakage magnitude. Checkpoint
 analysis shows the learned leakage gate remains closed (sigmoid ≈ 0.0004); the
 model is effectively block-diagonal. LR 5e-4 also leaves seed 1 at 2.5%, and
-LR 2e-3 lowers the mean to 18.4%. The exact-closure test (job `108248`) is the
-next check; low-rank CLI is premature until the leakage path is actually used.
+LR 2e-3 lowers the mean to 18.4%. The true hard-floor test (job `108511`) gives
+mean 42.3% (57.6 / 2.4 / 66.8): exact closure hurts seeds 0 and 2 and does not
+fix seed 1. The low-rank leakage path is not supported by the evidence.
 
 ### Hybrid learned gate (offline checkpoint analysis)
 
@@ -544,8 +544,8 @@ A5 and remains 41.5 points below attention; MQAR SRR4 is +3.6 over gated but
 11.5 below attention. Increasing rank to 16 hurts. The current SRR is **not a
 competitive cheap method**. This is a useful negative result: cheap state-content
 routing is not automatically enough; the readout needs the full attention
-capacity or a different routing mechanism. The method direction shifts to the
-transition side (CLI/low-rank leakage).
+capacity or a different routing mechanism. We do not pursue the low-rank router
+or low-rank leakage further in this paper.
 
 ## 11. Caveats
 
