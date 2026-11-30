@@ -1,8 +1,9 @@
 # Results: The Readout Is Not the Recurrence
 
 Combined results from the full 60-run study (`102783`), the 93-run follow-up
-matrix (`103960` + `105433`), 51 controls (`106160`), and the 12-run query bridge
-(`107089` + `107286`). All 216 runs completed.
+matrix (`103960` + `105433`), 51 controls (`106160`), the 12-run query bridge
+(`107089` + `107286`), and the 39-run SRR pilot (`107340`). All 255 runs
+completed.
 
 ## Data and provenance
 
@@ -12,13 +13,15 @@ matrix (`103960` + `105433`), 51 controls (`106160`), and the 12-run query bridg
 | Follow-up matrix | 93 runs, jobs `103960` (timed out at 60) and `105433` (completed the remaining 33) |
 | Controls | 51 runs, job `106160` |
 | Query bridge | 12 runs, jobs `107089` (9) and `107286` (3 reruns) |
-| Total completed | **216 runs**, 3 seeds per cell where applicable |
-| Combined tidy data | `runs/combined_results/all_runs.csv` (1,587 metric rows) |
+| SRR pilot | 39 runs, job `107340` |
+| Total completed | **255 runs**, 3 seeds per cell where applicable |
+| Combined tidy data | `runs/combined_results/all_runs.csv` (1,884 metric rows) |
 | Aggregated data | `runs/combined_results/summary.csv` |
 | Generated tables | `runs/combined_results/key_tables.md` |
 | Follow-up archive | `runs/server_followups_105433/readout_followups_105433.tgz` |
 | Control archive | `runs/server_controls_106160/readout_controls_106160.tgz` |
 | Query-bridge trees | `runs/server_qbridge/qbridge_107089/`, `runs/server_qbridge/qbridge_rerun_107286/` |
+| SRR pilot tree | `runs/server_srr_107340/srr_pilot_107340/` |
 | Follow-up run tree | `runs/server_followups_105433/followups_103960/` |
 | Full-run tree | `runs/server_102783/full_102783/` |
 | Reproduction script | `scripts/combine_results.py` |
@@ -465,32 +468,54 @@ hybrid (entropy 0.004–0.057), consistent with a committed routing solution. Th
 supports an SRR design with a residual gate and commitment/annealing rather than
 a soft mixture.
 
-## 10. SRR prototype implemented
+## 10. SRR pilot: a negative result
 
-The first cheap-method prototype is in the codebase:
+The cheap-method prototype (`slot_residual`) was evaluated in job `107340`:
+39 runs, 3 seeds, A5 block/diagonal and MQAR 16/16 + 16/0.
 
-- New readout: `slot_residual` (`SlotResidualReadout`).
-- A gated-linear branch plus a low-rank state-content slot router:
-  \(q=W_qx\), \(k_l=W_kh_l\), \(v_l=W_vh_l\), softmax over slots, small
-  `out_proj`.
-- A scalar token gate with zero-initialized weight and bias `-2.0`:
-  \(y = y_{\text{linear}} + g(x)\odot y_{\text{residual}}\).
-  The model starts near gated linear and can open the residual only when routing
-  helps.
-- Aux diagnostics: `attn_entropy`, `attn_max`, `srr_gate_mean`,
-  `srr_gate_open`.
-- Pilot configs: `configs/srr/a5_srr.yaml`, `configs/srr/mqar_srr.yaml`.
-- Parameter counts at the pilot settings:
-  - A5: readout 23,293 (vs gated 20,348, attention 24,448).
-  - MQAR: readout 24,645 at the 24,708 budget (vs gated 24,704, attention 24,708).
-- Tests: full suite and causality tests include `slot_residual`; lint passes.
+**Design.** A gated-linear branch plus a low-rank state-content slot router
+(\(q=W_qx\), \(k_l=W_kh_l\), \(v_l=W_vh_l\)), with a scalar residual gate
+\(y=y_{\text{lin}}+g(x)\odot y_{\text{res}}\). The residual output projection
+and gate weight are zero-initialized; gate bias is \(-2.0\). Pilot configs:
+`configs/srr/a5_srr.yaml`, `configs/srr/mqar_srr.yaml`. Readout parameters are
+matched to the baselines (~24.3–24.9k on A5; ~24.5–24.9k on MQAR).
 
-The SRR design was updated by the controls: it is not justified as “attention
-needs more parameters.” The residual gate and commitment/annealing target the
-actual failure modes — a trivial/uninterfered state where the router is
-unnecessary, and soft/uncommitted attention when routing is needed. The next
-step is the SRR pilot at L=4, d=32, with ranks 4/8/16 and gate-bias/annealing
-variants.
+### A5 block-dense, len5120
+
+| Readout | Accuracy | Params | Gate mean |
+|---|---:|---:|---:|
+| Gated linear | 21.1% | 24,444 | — |
+| Attention | **67.5%** | 24,448 | — |
+| SRR rank 4 | 9.5% | 24,445 | 0.993 |
+| SRR rank 8 | 26.0% | 24,317 | 1.000 |
+| SRR rank 16 | 4.1% | 24,573 | 0.999 |
+
+### MQAR 16/16, p8
+
+| Readout | p8 | Params | Gate mean |
+|---|---:|---:|---:|
+| Gated linear | 15.5% | 24,704 | — |
+| Attention | **30.6%** | 24,708 | — |
+| SRR rank 4 | 19.1% | 24,517 | 0.834 |
+| SRR rank 8 | 16.9% | 24,645 | 0.687 |
+| SRR rank 16 | 13.5% | 24,901 | 0.818 |
+
+### Controls
+
+- **A5 diagonal:** gated 1.7%, SRR8 1.7% at 5120.
+- **MQAR 16/0:** SRR8 14.5% at p8 vs gated 15.3% and attention 10.6% from the
+  query bridge.
+
+### Interpretation
+
+The gate opens, so the failure is not a closed-gate/commitment problem. The
+low-rank router itself is insufficient: SRR8 is only +4.9 points over gated on
+A5 and remains 41.5 points below attention; MQAR SRR4 is +3.6 over gated but
+11.5 below attention. Increasing rank to 16 hurts. The current SRR is **not a
+competitive cheap method**. This is a useful negative result: cheap state-content
+routing is not automatically enough; the readout needs the full attention
+capacity or a different routing mechanism. The method direction shifts to the
+transition side (CLI/low-rank leakage).
 
 ## 11. Caveats
 
@@ -499,9 +524,10 @@ variants.
 - The slot ablation varies L and `slot_dim` together at fixed state width; it is
   not a pure slot-count manipulation.
 - H2 differs from H1 in readout budget, adapter policy, and `n_queries`. The
-  16-query bridge shows attention wins at the tight 24,708 budget; the 32k point
-  is soft/uncommitted. The 16-pair query bridge (8 vs 16 queries) is still
-  running, so the query-count interpretation is not final.
+  16/16 bridge shows attention wins at the tight 24,708 budget; the 32k point is
+  soft/uncommitted. The 16/0 query bridge shows gated wins at both 8 and 16
+  queries, so query count alone is not the explanation. The 16/0 sequences are
+  shorter, so interference and token budget are not fully separated.
 - Wall-clock numbers are end-to-end, tiny-scale, and unoptimized; they indicate
   scaling, not deployment throughput.
 - No real language-model or 100M+ experiment. The claims are mechanism claims at

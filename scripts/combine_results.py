@@ -152,6 +152,10 @@ def main() -> None:
         "--qbridge-rerun",
         default=str(REPO / "runs/server_qbridge/qbridge_rerun_107286"),
     )
+    parser.add_argument(
+        "--srr",
+        default=str(REPO / "runs/server_srr_107340/srr_pilot_107340"),
+    )
     parser.add_argument("--output", default=str(REPO / "runs/combined_results"))
     args = parser.parse_args()
 
@@ -163,6 +167,8 @@ def main() -> None:
         rows += load_runs(Path(args.qbridge), "qbridge_107089")
     if Path(args.qbridge_rerun).exists():
         rows += load_runs(Path(args.qbridge_rerun), "qbridge_107286")
+    if Path(args.srr).exists():
+        rows += load_runs(Path(args.srr), "srr_107340")
     df = pd.DataFrame(rows)
     if df.empty:
         raise SystemExit("no completed runs found")
