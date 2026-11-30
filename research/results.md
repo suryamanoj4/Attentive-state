@@ -2,7 +2,7 @@
 
 Combined results from the full 60-run study (`102783`), the 93-run follow-up
 matrix (`103960` + `105433`), 51 controls (`106160`), the 12-run query bridge
-(`107089` + `107286`), and the 39-run SRR pilot (`107340`). All 255 runs
+(`107089` + `107286`), the 39-run SRR pilot (`107340`), and 6 cascade-LR runs (`107996`). All 261 runs
 completed.
 
 ## Data and provenance
@@ -14,14 +14,16 @@ completed.
 | Controls | 51 runs, job `106160` |
 | Query bridge | 12 runs, jobs `107089` (9) and `107286` (3 reruns) |
 | SRR pilot | 39 runs, job `107340` |
-| Total completed | **255 runs**, 3 seeds per cell where applicable |
-| Combined tidy data | `runs/combined_results/all_runs.csv` (1,884 metric rows) |
+| Cascade LR robustness | 6 runs, job `107996` |
+| Total completed | **261 runs**, 3 seeds per cell where applicable |
+| Combined tidy data | `runs/combined_results/all_runs.csv` (1,938 metric rows) |
 | Aggregated data | `runs/combined_results/summary.csv` |
 | Generated tables | `runs/combined_results/key_tables.md` |
 | Follow-up archive | `runs/server_followups_105433/readout_followups_105433.tgz` |
 | Control archive | `runs/server_controls_106160/readout_controls_106160.tgz` |
 | Query-bridge trees | `runs/server_qbridge/qbridge_107089/`, `runs/server_qbridge/qbridge_rerun_107286/` |
 | SRR pilot tree | `runs/server_srr_107340/srr_pilot_107340/` |
+| Cascade LR tree | `runs/server_cascade_lr_107996/cascade_lr_107996/` |
 | Follow-up run tree | `runs/server_followups_105433/followups_103960/` |
 | Full-run tree | `runs/server_102783/full_102783/` |
 | Reproduction script | `scripts/combine_results.py` |
@@ -55,7 +57,7 @@ Two things are unambiguous:
 The cascade is the interesting middle case: with random initialization,
 attention is *worse* than linear (19.1% vs 35.4%). The follow-up explains why.
 
-### Cascade initialization: block-diagonal init unlocks attention
+### Cascade initialization is a block-diagonal prior, not learned leakage
 
 | Experiment | Init | Readout | Params | len1280 | len2560 | len5120 |
 |---|---|---|---:|---:|---:|---:|
@@ -73,10 +75,27 @@ Per-seed at length 5120:
 
 Block-diagonal initialization raises the mean from 19.1% to 66.7% and beats the
 cascade linear baseline (35.4%). Two of three seeds solve the task; one still
-collapses. This is strong evidence for an **initialization/optimization barrier**
-rather than pure expressivity: the attention readout can work on the cascade, but
-random leakage initialization often traps it in a bad solution. It is not fully
-solved, because one seed still fails.
+collapses.
+
+**Checkpoint analysis changes the mechanism.** In the block-init runs the learned
+leakage logit ends at \(-7.8\) to \(-7.9\), i.e. sigmoid \(\approx 0.0004\). The
+gate stays closed. The model is effectively **block-diagonal**; the cascade
+cross-slot path is not used. The intervention is a block-diagonal prior, not
+learned leakage.
+
+Learning-rate controls do not fix the failing seed:
+
+| LR | Mean len5120 | Per-seed |
+|---:|---:|---|
+| 0.0005 | 66.4 | 98.8 / 2.5 / 97.8 |
+| 0.001 | 66.7 | 100.0 / 2.4 / 97.6 |
+| 0.002 | 18.4 | 43.1 / 2.4 / 9.8 |
+
+Seed 1 fails at every LR, so the failure is not a learning-rate issue. An exact
+block-diagonal closure test (leakage logit \(-20/-30\), job `108248`) is running
+to determine whether the tiny residual cross-slot mass causes the failure. The
+low-rank CLI pilot is premature until this is resolved: the leakage path is not
+being exercised.
 
 ## 2. MQAR: an interference- and capacity-sensitive attention advantage
 
@@ -376,9 +395,10 @@ The clean dissociation is:
   mechanism story: a clean diagonal negative, a block-dense positive, a cascade
   initialization result, a slot-geometry boundary, and an honest
   interference/commitment boundary on MQAR.
-- **The cascade-init result is the most novel positive.** It separates
-  expressivity from optimization and gives a concrete intervention
-  (block-diagonal leakage initialization) with a large mean gain.
+- **The cascade-init result is a block-diagonal prior.** It separates
+  expressivity from optimization, but checkpoint analysis shows the learned
+  leakage gate stays closed; the cascade cross-slot path is not used. The
+  intervention is a block-diagonal prior, not learned leakage.
 - **The L=4 slot result is the cleanest readout-class result.** Attention beats
   both an input-only slot gate and a hard max at the native geometry, all seeds.
 - **The H2 result must be framed as an interference/commitment boundary, not a
@@ -448,8 +468,11 @@ effect, not a monotonic slot-count or width effect.
 | −4 | 33.0 | 85.4 / 2.4 / 11.2 |
 
 Tighter closure is better; opening the leakage earlier hurts. Seed 1 is 2.4% at
-all three values, so its failure is not caused by leakage magnitude. This is the
-remaining CLI robustness question.
+all three values, so its failure is not caused by leakage magnitude. Checkpoint
+analysis shows the learned leakage gate remains closed (sigmoid ≈ 0.0004); the
+model is effectively block-diagonal. LR 5e-4 also leaves seed 1 at 2.5%, and
+LR 2e-3 lowers the mean to 18.4%. The exact-closure test (job `108248`) is the
+next check; low-rank CLI is premature until the leakage path is actually used.
 
 ### Hybrid learned gate (offline checkpoint analysis)
 

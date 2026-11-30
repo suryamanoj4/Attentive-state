@@ -156,6 +156,10 @@ def main() -> None:
         "--srr",
         default=str(REPO / "runs/server_srr_107340/srr_pilot_107340"),
     )
+    parser.add_argument(
+        "--cascade-lr",
+        default=str(REPO / "runs/server_cascade_lr_107996/cascade_lr_107996"),
+    )
     parser.add_argument("--output", default=str(REPO / "runs/combined_results"))
     args = parser.parse_args()
 
@@ -169,6 +173,8 @@ def main() -> None:
         rows += load_runs(Path(args.qbridge_rerun), "qbridge_107286")
     if Path(args.srr).exists():
         rows += load_runs(Path(args.srr), "srr_107340")
+    if Path(args.cascade_lr).exists():
+        rows += load_runs(Path(args.cascade_lr), "cascade_lr_107996")
     df = pd.DataFrame(rows)
     if df.empty:
         raise SystemExit("no completed runs found")
